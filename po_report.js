@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-12-01c";
+  const V = "2026-12-01d";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
@@ -26,7 +26,7 @@
     "資料檢查": "Data checks", "PO Graph（重算）": "PO Graph (recalculated)",
     "AAP PO to ODM：年度總額": "AAP PO to ODM: Yearly Total", "AAP PO to ODM：季與月": "AAP PO to ODM: Quarterly and Monthly", "AAP PO to ODM：週": "AAP PO to ODM: Weekly",
     "期間金額": "Period amount", "本月累計": "Month to date", "年累計": "Year to date", "CTE 占比": "CTE share", "Central 占比": "Central share",
-    "比 {0}：{1}": "vs {0}: {1}", "無資料": "no data", "另 {0} 個專案": "+{0} more projects", "{0} 年月平均 {1}（{2}）": "{0} monthly avg {1} ({2})", "去年同期 {0}（{1}）": "Same period last year {0} ({1})",
+    "比 {0}：{1}": "vs {0}: {1}", "前期 {0}：{1}（資料不完整，不比較）": "{0}: {1} (incomplete data, not compared)", "無資料": "no data", "另 {0} 個專案": "+{0} more projects", "{0} 年月平均 {1}（{2}）": "{0} monthly avg {1} ({2})", "去年同期 {0}（{1}）": "Same period last year {0} ({1})",
     "期間：{0}（{1} 至 {2}）": "Period: {0} ({1} to {2})", "（本週至今）": " (week to date)",
     "依供應商": "By supplier", "依專案": "By project", "依 PO-Type": "By PO-Type", "前 15 大料號": "Top 15 parts",
     "供應商": "Supplier", "專案": "Project", "金額": "Amount", "占比": "Share", "列數": "Lines", "主要供應商": "Main supplier",
@@ -56,6 +56,46 @@
     "報告期間不是季時，用最近一個已結束的季；在「報告期間」選某一季可改看那一季。": "When Period is not a quarter, the last completed quarter is used; pick a quarter in Period to see that one.",
     "{0} 季總額": "{0} total", "{0} 個專案": "{0} projects", "前 6 大專案合計": "Top 6 projects", "占該季 {0}": "{0} of the quarter",
     "查無專案的料號": "Parts with no project", "{0} 列，占該季 {1}": "{0} lines, {1} of the quarter", "占該季": "Share of quarter", "累計占比": "Cumulative", "料號數": "Parts",
+    log_encrypted: "{0}: the file is encrypted (sensitivity label or password). In Excel, remove the label or Save As a new file, then import it.",
+    log_unknown2: "{0}: not recognised. Closest: {1} (sheet {2}), missing columns: {3}.",
+    log_hist: " History read from {0}.",
+    rz_lines: "Customer Order Details: {0} import(s), {1} NS lines, order dates {2} to {3}.",
+    rz_excl: "Customer codes not in the NS list were left out: {0} (amount {1}).",
+    rz_nodate: "{0} lines have no Order Date and are left out.",
+    rz_blank: "{0} lines ({1}) got no PO Type from the Subject (the master says PO Type must not be blank): {2}. Add a rule under Classification rules.",
+    rz_hist: "History from {0} ({1}): {2} month(s) of this year use the master's figures; from {3} on, figures are recalculated from the lines.",
+    rz_nohist: "No Raised Amount master imported: months before the order lines and last year's average are missing. Import the master (with the by NS sheet).",
+    rz_base: "{0} monthly average {2} (from {1} months).",
+    rz_nobase: "No {0} data, so no comparison with last year's monthly average.",
+    rz_histdiff: "Months where the recalculated lines differ from the master's by NS: {0}.",
+    rz_nocrit: "No AAP Critical Report imported: projects come from the Project column in the lines.",
+    "比對方式": "Match", "Subject 的文字": "Subject text", "等於": "Equals", "包含": "Contains", "匯入檔的期間": "Imported file periods",
+    "沒有去年資料": "No data for last year", "今年月平均 {0}": "This year's monthly avg {0}", "高於去年月平均的 NS": "NS above last year's average", "{0} 列": "{0} lines",
+    "* 這個月份用 Raised Amount 主檔的數字（明細沒有涵蓋整個月）。": "* Figures for this month come from the Raised Amount master (the order lines do not cover the whole month).",
+    "去年月平均": "Last year's monthly avg", "差異": "Difference", "差異率": "Difference rate", "最高專案": "Top project", "最高 Subject": "Top subject", "最高訂單": "Top order",
+    "月平均": "monthly avg", "by PO-Type：今年各月": "by PO-Type: this year by month", "訂單號": "Order", "下單日": "Order date",
+    "前 6 大專案合計（專用＋共用）": "Top 6 projects (dedicated + common)", "專用料": "Dedicated parts", "共用料": "Common parts", "最高的 NS": "Top NS",
+    "專案依 AAP Critical Report 對應。": "Projects come from the AAP Critical Report.", "沒有匯入 Critical Report，專案用明細本身的 Project 欄。": "No Critical Report imported; projects come from the Project column in the lines.",
+    "前 6 大專案：各 NS 的專用料金額（每個專案最高的 NS 標紅）": "Top 6 projects: dedicated-part amount by NS (each project's top NS in red)",
+    "採購報表（AAP PO to ODM／PO Raised Amount）": "Purchase reports (AAP PO to ODM / PO Raised Amount)",
+    "可一次選多個檔案或直接拖進來，Excel、CSV、TXT 都可以；系統依欄位自動辨識檔案類型。AAP PO to ODM 用 Supplier PO 明細（主檔的 Supplier PO order details 工作表或系統的 Supplier PO Detail Report）；PO Raised Amount 用 Customer Order Details（PLS 的 NS 訂單），歷史月份請匯入 Raised Amount 主檔；兩份報表都用 AAP Critical Report 對專案。":
+      "Pick several files at once or drag them in; Excel, CSV and TXT all work, and the type is detected from the columns. AAP PO to ODM uses the Supplier PO detail (the master's Supplier PO order details sheet or the system's Supplier PO Detail Report). PO Raised Amount uses Customer Order Details (NS orders from PLS); import the Raised Amount master for earlier months. Both use the AAP Critical Report for projects.",
+    "匯入的資料存在這台電腦的瀏覽器裡（不會上傳），下次開啟自動載入。同一份檔案不會重複匯入；重複的明細列只算一次，以資料日期較新的匯入為準；Critical Report 只保留最新一份。傳錯的檔案在下方按「刪除」即可。":
+      "Imported data stays in this computer's browser (nothing is uploaded) and loads automatically next time. The same file is never imported twice; duplicated lines count once, taking the import with the later data; only the latest Critical Report is kept. Delete a wrong file in the list below.",
+    "還缺 Customer Order Details，報表才會產生：請匯入 PLS 的 Customer order details（Report → Common Reports），或 Raised Amount 主檔（含 raw data、by NS 工作表）。":
+      "Customer Order Details is still missing, so no report yet: import PLS Customer order details (Report → Common Reports) or the Raised Amount master (with the raw data and by NS sheets).",
+    "PO Type 規則：依 Subject 判斷，由上往下第一條符合的為準；「等於」要整句相同，「包含」只要含有這幾個字，不分大小寫。預設與 Raised Amount 主檔 Z 欄公式相同。":
+      "PO Type rules: taken from the Subject, checked from the top; the first match wins. Equals needs the whole Subject to match; Contains needs the text anywhere; case is ignored. The defaults match column Z of the Raised Amount master.",
+    "NS 清單（只算這些 Customer Code，多個用、分隔）": "NS list (only these customer codes count; separate with 、 or ,)", "新增一條 PO Type 規則": "Add PO Type rule",
+    "by NS：各月金額": "by NS: monthly amounts",
+    "柱狀是今年各月金額，兩條虛線是去年與今年的月平均。下表月份列中，高於該 NS 去年月平均的格子標紅；目前選的期間標藍。週只看金額，不比較。":
+      "Bars are this year's monthly amounts; the two dashed lines are last year's and this year's monthly averages. In the table, month cells above that NS's monthly average of last year are red; the chosen period is blue. Weeks show amounts only, with no comparison.",
+    "各 NS：本期與去年月平均比較，及原因": "Each NS: this period vs last year's monthly average, and why",
+    "選「月」時，高於去年月平均的 NS 標紅，並列出該 NS 金額最高的專案、Subject 與訂單，作為說明原因的依據。": "With a month chosen, NS above last year's monthly average are red, with that NS's top project, subject and order as the reason.",
+    "Difference Rate＝本期 ÷ 去年月平均 − 1；高於去年月平均標紅；Remark 是該 PO Type 金額最高的 Subject。": "Difference Rate = this period ÷ last year's monthly average − 1; above average is red; Remark is the PO Type's top subject.",
+    "金額最高的訂單（前 20）": "Top 20 orders", "金額最高的 Subject（前 15）": "Top 15 subjects", "金額最高的料號（前 15）": "Top 15 parts",
+    "Q_Project：專用料（料號只屬一個專案）與共用料（屬多個專案，每個專案都計入）合計，取前 6 名；各 NS 金額為專用料，標出每個專案金額最高的 NS。":
+      "Q_Project: dedicated parts (one project only) plus common parts (several projects, counted in each), top 6; NS amounts are dedicated parts, with each project's top NS marked.",
     chk_po: "Supplier PO detail: {0} import(s), {1} lines after merging, PO dates {2} to {3}.",
     chk_check: "{0} lines are classified as Check ({1}); confirm whether they are FOC or Quality.",
     log_ok: "{0} → {1}: {2} lines; new {3}, updated {4}, unchanged {5}.",
@@ -98,6 +138,19 @@
     chk_graph_diff: "Master {0}: {2} of {1} matching rows differ (see the check table below).",
   };
   const ZH = {
+    log_encrypted: "{0}：檔案有加密（敏感度標籤或密碼），請在 Excel 移除標籤或另存新檔後再匯入。",
+    log_unknown2: "{0}：無法辨識。最接近 {1}（工作表 {2}），缺少欄位：{3}。",
+    log_hist: "另讀到歷史月份：{0}。",
+    rz_lines: "Customer Order Details：{0} 次匯入，NS 訂單 {1} 列，下單日 {2} 至 {3}。",
+    rz_excl: "不在 NS 清單的 Customer Code 已排除：{0}（金額 {1}）。",
+    rz_nodate: "有 {0} 列沒有 Order Date，未計入。",
+    rz_blank: "有 {0} 列（{1}）的 Subject 對不到 PO Type（主檔要求 PO Type 不可空白）：{2}。請在「分類規則」新增規則。",
+    rz_hist: "歷史月份來自 {0}（{1}）：今年有 {2} 個月用主檔數字；{3} 起改用明細重算。",
+    rz_nohist: "尚未匯入 Raised Amount 主檔：明細以前的月份與去年月平均會缺少，請匯入主檔（含 by NS 工作表）。",
+    rz_base: "{0} 年月平均 {2}（{1} 個月的平均）。",
+    rz_nobase: "沒有 {0} 年資料，無法和去年月平均比較。",
+    rz_histdiff: "明細重算與主檔 by NS 不同的月份：{0}。",
+    rz_nocrit: "尚未匯入 AAP Critical Report：專案用明細本身的 Project 欄。",
     chk_po: "Supplier PO 明細：{0} 次匯入，合併後 {1} 列，下單日 {2} 至 {3}。",
     chk_check: "有 {0} 列分類結果為 Check（{1}），需確認是 FOC 或 Quality。",
     log_ok: "{0} → {1}：{2} 列；新增 {3}、更新 {4}、相同 {5}。",
@@ -132,6 +185,8 @@
   const spct = (v) => (v == null || !isFinite(v) ? "" : (v > 0 ? "+" : "") + (v * 100).toFixed(2) + "%");
   const mk = (v) => { if (v == null || isNaN(v)) return ""; const a = Math.abs(v), s = v < 0 ? "−$" : "$"; return a >= 1e6 ? s + (a / 1e6).toFixed(2) + "M" : a >= 1e3 ? s + (a / 1e3).toFixed(2) + "K" : s + a.toFixed(2); };
   const cls = (v) => (v > 0.005 ? "up" : v < -0.005 ? "down" : "");
+  // 和前一期比較：前期幾乎沒有資料（例：系統轉換的 10 月）時百分比沒有意義，改顯示前期金額
+  const vsPrev = (cur, prev, label) => (prev == null ? "" : !prev ? tf("比 {0}：{1}", label, t("無資料")) : cur / prev > 20 ? tf("前期 {0}：{1}（資料不完整，不比較）", label, mk(prev)) : tf("比 {0}：{1}", label, spct(cur / prev - 1)));
   // Critical Report 的 Project 可能是一長串（共用料號）；畫面只顯示前 3 個
   const proj = (s) => { if (!s) return s; const a = String(s).split(/\s*;\s*/).filter(Boolean); return a.length > 3 ? `${a.slice(0, 3).join("; ")}（${tf("另 {0} 個專案", a.length - 3)}）` : s; };
 
@@ -178,22 +233,40 @@
     ],
     central: ["COMPAL ELECTRONICS INC.", "QUANTA COMPUTER INC.", "HUA QIN TELECOM HONG KONG LTD"],
     mbo: ["NB."], lcm: ["6M."],
+    // PO Raised Amount：NS 清單（Raised Amount 主檔的 NS Codes）與 Subject → PO Type（主檔 raw data Z 欄公式；eq＝等於、has＝包含）
+    raised: {
+      ns: ["ABD", "ACA", "ACS", "AFE", "AIL", "AIN", "AJC", "AKC", "APHI", "ATH", "AVN", "ASSB"],
+      potype: [
+        { m: "eq", text: "HUB DR", type: "DR/BML Central" }, { m: "eq", text: "HUB Active", type: "Central" },
+        { m: "has", text: "forecast", type: "FCST" }, { m: "has", text: "lt", type: "LTB" }, { m: "has", text: "BML", type: "BML" },
+        { m: "has", text: "AML", type: "AML" }, { m: "has", text: "PPB1", type: "PPB1" }, { m: "has", text: "ppb2", type: "PPB2" },
+        { m: "has", text: "rppc", type: "Pro-monthly" }, { m: "has", text: "NPI", type: "NPI" }, { m: "has", text: "quality", type: "Quality Support" },
+        { m: "has", text: "normal", type: "non-FCST" }, { m: "has", text: "cte", type: "CTE" }, { m: "has", text: "tng", type: "CTE" },
+        { m: "has", text: "special support", type: "Special Support" }, { m: "has", text: "ss", type: "Special Support" },
+        { m: "has", text: "hub hoc", type: "Special Support" }, { m: "has", text: "hub foc", type: "Special Support" },
+        { m: "has", text: "foc f/g", type: "FOC" }, { m: "has", text: "sepcial", type: "Special Support" }, { m: "has", text: "speical", type: "Special Support" },
+        { m: "has", text: "ARH", type: "BML" }, { m: "has", text: "SKF", type: "AML" },
+      ],
+    },
   };
   const clone = (o) => JSON.parse(JSON.stringify(o));
-  function loadRules() { try { const r = JSON.parse(localStorage.getItem(RULE_KEY)); if (r && Array.isArray(r.stage)) return r; } catch (e) { /* 沒有存過 */ } return clone(DEFAULT_RULES); }
+  function loadRules() {
+    try { const r = JSON.parse(localStorage.getItem(RULE_KEY)); if (r && Array.isArray(r.stage)) { if (!r.raised) r.raised = clone(DEFAULT_RULES.raised); return r; } } catch (e) { /* 沒有存過 */ }
+    return clone(DEFAULT_RULES);
+  }
   let RULES = loadRules();       // 目前套用的規則
   let DRAFT = clone(RULES);      // 編輯中的規則
   const isDefault = () => JSON.stringify(RULES) === JSON.stringify(DEFAULT_RULES);
 
   // ------------------------------------------------------------ 匯入與已匯入的資料
-  let ST = null, result = null, busy = false, booted = null;
+  let ST = null, result = null, rzResult = null, busy = false, booted = null;
   function boot() {
     if (!booted) {
       booted = new Promise((res, rej) => {
         const w = getWorker(); const id = ++seq;
         pending.set(id, { resolve: res, reject: rej });
         w.postMessage({ id, cmd: "init", args: { xlsxUrl: XLSX_URL, v: V, rules: RULES } });
-      }).then((st) => { inited = Promise.resolve(); applyState(st); if (ST.po) run(); return st; })
+      }).then((st) => { inited = Promise.resolve(); applyState(st); runAll(); return st; })
         .catch((err) => { status("✕ " + err.message); booted = null; throw err; });
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* 不支援 */ }
     }
@@ -216,9 +289,9 @@
       for (const f of list) files.push({ name: f.name, size: f.size, buf: await f.arrayBuffer() });
       const st = await call("import", { files }, files.map((f) => f.buf));
       renderLog(st.results);
-      applyState(st);
+      applyState(st, st.results.filter((r) => r.status === "ok").map((r) => r.kind));
       status(t("完成"));
-      if (ST.po) await run();
+      await runAll();
     } catch (err) { status("✕ " + err.message); }
     finally {
       e.target.value = "";
@@ -228,15 +301,17 @@
     }
   });
   function renderLog(results) {
-    const icon = { ok: "✔", dup: "ℹ", unknown: "⚠", empty: "⚠", error: "⚠" };
-    const lv = { ok: "ok", dup: "info", unknown: "warn", empty: "warn", error: "warn" };
+    const icon = { ok: "✔", dup: "ℹ", unknown: "⚠", empty: "⚠", error: "⚠", encrypted: "⚠" };
+    const lv = { ok: "ok", dup: "info", unknown: "warn", empty: "warn", error: "warn", encrypted: "warn" };
     $("poa-log").innerHTML = results.map((r) => {
       let msg;
       if (r.status === "ok") {
         const s = r.stats || {};
         msg = r.kind === "crit" ? tf("log_crit", r.name, n0(r.n), (r.replaced || []).length ? tf("log_replaced", r.replaced.join("、")) : "")
-          : tf("log_ok", r.name, t(KIND[r.kind]), n0(r.n), n0(s.add), n0(s.upd), n0(s.eq));
+          : tf("log_ok", r.name, t(KIND[r.kind]), n0(r.n), n0(s.add), n0(s.upd), n0(s.eq)) + (r.hist ? tf("log_hist", r.hist) : "");
       } else if (r.status === "dup") msg = tf("log_dup", r.name, r.of, when(r.at));
+      else if (r.status === "encrypted") msg = tf("log_encrypted", r.name);
+      else if (r.status === "unknown" && r.best) msg = tf("log_unknown2", r.name, t(KIND[r.best.kind]), r.best.sheet || "-", r.best.missing.join("、"));
       else if (r.status === "unknown") msg = tf("log_unknown", r.name);
       else if (r.status === "empty") msg = tf("log_empty", r.name, t(KIND[r.kind] || ""));
       else msg = `${r.name}：${r.msg || ""}`;
@@ -244,14 +319,30 @@
     }).join("");
   }
   const when = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
-  function applyState(st) {
+  function applyState(st, justImported) {
     ST = st;
     renderImports();
     if (ST.po) fillPeriods(ST.po.periods, !!result);
     else { result = null; $("poa-result").style.display = "none"; $("poa-period").innerHTML = ""; }
-    $("poa-need").style.display = ST.po || !ST.imports.length ? "none" : "";
+    if (!ST.cust) { rzResult = null; $("rz-result").style.display = "none"; $("rz-period").innerHTML = ""; }
+    $("poa-need").style.display = ST.po ? "none" : "";
+    $("rz-need").style.display = ST.cust ? "none" : "";
+    // 剛匯入的是哪一種資料，就切到那份報表；第一次開啟時依有資料的報表決定
+    const want = justImported && justImported.length ? (justImported.includes("po") ? "po" : justImported.includes("cust") ? "raised" : VIEW) : VIEW || (ST.po ? "po" : ST.cust ? "raised" : "po");
+    setView(want || "po", true);
     setBusy(busy);
   }
+  // ------------------------------------------------------------ 兩份報表：AAP PO to ODM／PO Raised Amount
+  let VIEW = ""; try { VIEW = localStorage.getItem("poa_view") || ""; } catch (e) { /* 沒有存過 */ }
+  function setView(v, quiet) {
+    VIEW = v; try { localStorage.setItem("poa_view", v); } catch (e) { /* 無法儲存 */ }
+    document.querySelectorAll(".poa-views .btn").forEach((b) => { b.classList.toggle("active", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
+    $("poa-view-po").style.display = v === "po" ? "" : "none";
+    $("poa-view-raised").style.display = v === "raised" ? "" : "none";
+    if (!quiet) runAll();
+  }
+  document.querySelector(".poa-views").addEventListener("click", (e) => { const b = e.target.closest("button[data-view]"); if (b) setView(b.dataset.view); });
+  async function runAll() { if (ST && ST.po && !result) await run(); if (ST && ST.cust) await runRaised(); }
   function renderImports() {
     const L = ST ? ST.imports : [];
     $("poa-imp-wrap").style.display = L.length ? "" : "none";
@@ -276,7 +367,7 @@
     const x = ST.imports.find((i) => String(i.id) === String(id));
     if (!x || !confirm(tf("確定刪除「{0}」？這次匯入的資料會從計算中移除。", x.name))) return;
     setBusy(true);
-    try { applyState(await call("remove", { id })); $("poa-log").innerHTML = ""; if (ST.po) await run(); status(t("完成")); }
+    try { applyState(await call("remove", { id })); $("poa-log").innerHTML = ""; if (ST.po) await run(); if (ST.cust) await runRaised(); status(t("完成")); }
     catch (err) { status("✕ " + err.message); }
     finally { setBusy(false); }
   });
@@ -301,6 +392,7 @@
   function setBusy(b) {
     busy = b;
     $("poa-xlsx").disabled = b || !result; $("poa-period").disabled = b || !(ST && ST.po);
+    $("rz-xlsx").disabled = b || !rzResult; $("rz-period").disabled = b || !(ST && ST.cust);
     $("poa-clear").disabled = b; $("poa-rules-save").disabled = b;
     document.querySelectorAll("#poa-imports .poa-del").forEach((x) => { x.disabled = b; });
   }
@@ -331,6 +423,15 @@
     $("poa-rules-central").value = (D.central || []).join("\n");
     $("poa-rules-mbo").value = (D.mbo || []).join("、");
     $("poa-rules-lcm").value = (D.lcm || []).join("、");
+    const RZD = D.raised || (D.raised = clone(DEFAULT_RULES.raised));
+    $("rz-rules-potype").innerHTML = table(["#", t("比對方式"), t("Subject 的文字"), "PO Type", ""], RZD.potype.map((r, i) => ({ cells: [
+      i + 1,
+      { h: `<select data-z="${i}" data-f="m"><option value="eq"${r.m === "eq" ? " selected" : ""}>${esc(t("等於"))}</option><option value="has"${r.m !== "eq" ? " selected" : ""}>${esc(t("包含"))}</option></select>` },
+      { h: `<input data-z="${i}" data-f="text" value="${esc(r.text)}" size="22">` },
+      { h: `<input data-z="${i}" data-f="type" value="${esc(r.type)}" size="16" list="rz-types">` },
+      { h: `<span class="poa-ops"><button class="btn sm" data-zop="up" data-z="${i}" title="${esc(t("上移"))}"${i ? "" : " disabled"}>↑</button><button class="btn sm" data-zop="down" data-z="${i}" title="${esc(t("下移"))}"${i < RZD.potype.length - 1 ? "" : " disabled"}>↓</button><button class="btn sm" data-zop="del" data-z="${i}" title="${esc(t("刪除"))}">✕</button></span>` },
+    ] })), { num: [0] }) + `<datalist id="rz-types">${[...new Set(DEFAULT_RULES.raised.potype.map((x) => x.type))].map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
+    $("rz-rules-ns").value = (RZD.ns || []).join("、");
     const dirty = JSON.stringify(DRAFT) !== JSON.stringify(RULES);
     $("poa-rules-state").textContent = dirty ? t("有尚未儲存的變更") : isDefault() ? t("目前使用預設規則（與主檔相同）") : t("目前使用自訂規則");
     $("poa-rules-state").className = "small" + (dirty ? " up" : "");
@@ -351,6 +452,19 @@
     else if (b.dataset.op === "del") S.splice(i, 1);
     renderRules();
   });
+  const markDirty = () => { $("poa-rules-state").textContent = t("有尚未儲存的變更"); $("poa-rules-state").className = "small up"; };
+  $("rz-rules-potype").addEventListener("input", (e) => { const el = e.target.closest("[data-z][data-f]"); if (!el) return; DRAFT.raised.potype[+el.dataset.z][el.dataset.f] = el.value; markDirty(); });
+  $("rz-rules-potype").addEventListener("change", (e) => { const el = e.target.closest("select[data-z]"); if (!el) return; DRAFT.raised.potype[+el.dataset.z].m = el.value; markDirty(); });
+  $("rz-rules-potype").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-zop]"); if (!b) return;
+    const i = +b.dataset.z, Z = DRAFT.raised.potype;
+    if (b.dataset.zop === "up" && i > 0) [Z[i - 1], Z[i]] = [Z[i], Z[i - 1]];
+    else if (b.dataset.zop === "down" && i < Z.length - 1) [Z[i + 1], Z[i]] = [Z[i], Z[i + 1]];
+    else if (b.dataset.zop === "del") Z.splice(i, 1);
+    renderRules(); markDirty();
+  });
+  $("rz-rules-add").addEventListener("click", () => { DRAFT.raised.potype.push({ m: "has", text: "", type: "" }); renderRules(); markDirty(); });
+  $("rz-rules-ns").addEventListener("input", () => { DRAFT.raised.ns = $("rz-rules-ns").value.split(/[、,，;；\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean); markDirty(); });
   const readLists = () => {
     DRAFT.central = $("poa-rules-central").value.split(/\n/).map((s) => s.trim()).filter(Boolean);
     DRAFT.mbo = $("poa-rules-mbo").value.split(/[、,，;；]/).map((s) => s.trim()).filter(Boolean);
@@ -364,10 +478,12 @@
   $("poa-rules-save").addEventListener("click", async () => {
     readLists();
     DRAFT.stage = DRAFT.stage.filter((r) => String(r.cat).trim());
+    DRAFT.raised.potype = DRAFT.raised.potype.filter((r) => String(r.text).trim() && String(r.type).trim());
     RULES = clone(DRAFT);
     try { localStorage.setItem(RULE_KEY, JSON.stringify(RULES)); } catch (e) { /* 無法儲存：這次仍套用 */ }
     renderRules();
     if (ST && ST.po) await run();
+    if (ST && ST.cust) await runRaised();
   });
   $("poa-rules-cancel").addEventListener("click", () => { DRAFT = clone(RULES); renderRules(); });
   $("poa-rules-reset").addEventListener("click", () => {
@@ -416,12 +532,14 @@
   function hbar(title, items, opt) {
     const o = opt || {};
     if (!items.length) return `<div class="ch-title">${esc(title)}</div><div class="caption">No data</div>`;
-    const max = Math.max(1e-9, ...items.map((x) => Math.abs(x.value)));
+    const max = Math.max(1e-9, ...items.map((x) => Math.max(Math.abs(x.value), x.ref || 0)));
     const legend = o.legend ? `<div class="hb-legend">${o.legend.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join("")}</div>` : "";
     return `<div class="ch-title">${esc(title)}</div>${legend}<div class="poa-hb">` + items.map((x) => {
       const w = Math.abs(x.value) / max * 100;
       const val = (o.diff ? (x.value > 0 ? "+" : x.value < 0 ? "−" : "") + mk(Math.abs(x.value)).replace("−", "") : mk(x.value)) + (x.share != null ? ` · ${pct(x.share)}` : "");
-      return `<div class="poa-hb-row"><span class="l" title="${esc(x.full || x.label)}">${esc(x.label)}</span><span class="b"><i style="width:${w}%;background:${x.color || BLUE}"></i></span><span class="v">${esc(val)}</span></div>`;
+      const segs = x.segs ? x.segs.map((g) => `<i class="seg" style="width:${g.value / max * 100}%;background:${g.color}" title="${esc(g.name)}: ${esc(mk(g.value))}"></i>`).join("") : `<i style="width:${w}%;background:${x.color || BLUE}"></i>`;
+      const ref = x.ref ? `<i class="ref" style="left:${x.ref / max * 100}%" title="${esc(o.refName || "")}: ${esc(mk(x.ref))}"></i>` : "";
+      return `<div class="poa-hb-row"><span class="l" title="${esc(x.full || x.label)}">${esc(x.label)}</span><span class="b" style="display:flex">${segs}${ref}</span><span class="v">${esc(val)}</span></div>`;
     }).join("") + `</div>`;
   }
   const short = (s, n) => { s = String(s || ""); return s.length > (n || 28) ? s.slice(0, (n || 28) - 1) + "…" : s; };
@@ -466,7 +584,7 @@
     const P = R.period, v = P.v, K = R.kpi;
     fillPeriods(R.periods, true);
     $("poa-kpis").innerHTML = kpis([
-      [`${t("期間金額")} · ${P.label}${P.partial ? t("（本週至今）") : ""}`, mk(v.tot), P.prev != null ? tf("比 {0}：{1}", P.prevLabel, P.prev ? spct(v.tot / P.prev - 1) : t("無資料")) : "", P.prev ? cls(v.tot / P.prev - 1) : ""],
+      [`${t("期間金額")} · ${P.label}${P.partial ? t("（本週至今）") : ""}`, mk(v.tot), vsPrev(v.tot, P.prev, P.prevLabel), P.prev && v.tot / P.prev <= 20 ? cls(v.tot / P.prev - 1) : ""],
       [`${t("本月累計")} · ${K.mtdLabel}`, mk(K.mtd), K.lyAvgM ? tf("{0} 年月平均 {1}（{2}）", K.ly, mk(K.lyAvgM), pct(K.mtd / K.lyAvgM)) : ""],
       [t("CTE 占比"), pct(v.ctePct), mk(v.cte)],
       [t("Central 占比"), pct(v.cenPct), mk(v.cen)],
@@ -560,27 +678,6 @@
       $("poa-cmp-wrap").style.display = "";
     } else $("poa-cmp-wrap").style.display = "none";
 
-    // Customer Order Details
-    if (R.cust) {
-      const U = R.cust, ut = U.total || 0, us = (a) => (ut ? a / ut : 0);
-      $("poa-cust-kpis").innerHTML = kpis([
-        [`${t("訂單金額")} · ${U.from}～${U.to}`, mk(U.total)], [t("訂單數"), n0(U.orders)], [t("料號列"), n0(U.lines)], [t("FOC 列"), n0(U.foc)],
-      ]);
-      const g = (head0, list, nameFn) => table([head0, t("金額"), t("占比"), t("訂單數"), t("列數")],
-        list.map((x) => ({ cells: [nameFn ? nameFn(x) : x.key, usd(x.amt), pct(us(x.amt)), n0(x.orders), n0(x.lines)] }))
-          .concat([{ cls: "grp", cells: [t("合計"), usd(ut), pct(ut ? 1 : 0), n0(U.orders), n0(U.lines)] }]), { num: [1, 2, 3, 4] });
-      const ch = (title, list, nameFn) => hbar(title, list.filter((x) => x.amt).slice(0, 15).map((x) => ({ label: short(nameFn ? nameFn(x) : x.key, 30), full: nameFn ? nameFn(x) : x.key, value: x.amt, share: us(x.amt) })));
-      const nsName = (x) => `${x.key}${x.name ? " " + x.name : ""}`;
-      $("poa-cust-ns").innerHTML = g("NS", U.ns, nsName);            $("poa-cust-ns-ch").innerHTML = ch("Customer Orders by NS", U.ns, nsName);
-      $("poa-cust-subject").innerHTML = g("Subject", U.subject);     $("poa-cust-subject-ch").innerHTML = ch("Customer Orders by Subject", U.subject);
-      $("poa-cust-type").innerHTML = g("Order Type", U.type);        $("poa-cust-type-ch").innerHTML = ch("Customer Orders by Order Type", U.type);
-      $("poa-cust-item").innerHTML = g("Item Type", U.item);         $("poa-cust-item-ch").innerHTML = ch("Customer Orders by Item Type (Top 10)", U.item);
-      $("poa-cust-parts").innerHTML = table([t("料號"), t("說明"), t("金額"), t("占比"), t("數量"), t("專案")],
-        U.parts.map((p) => ({ cells: [p.key, short(p.desc, 40), usd(p.amt), pct(us(p.amt)), n0(p.qty), p.proj == null ? "" : projCell(p.proj)] })), { num: [2, 3, 4] });
-      $("poa-cust-parts-ch").innerHTML = hbar(`Customer Orders: Top ${U.parts.length} Parts`, U.parts.filter((x) => x.amt).map((p) => ({ label: p.key, full: `${p.key} ${p.desc || ""}`, value: p.amt, share: us(p.amt) })));
-      $("poa-cust-wrap").style.display = "";
-    } else $("poa-cust-wrap").style.display = "none";
-
     $("poa-result").style.display = "";
     $("poa-xlsx").disabled = false;
   }
@@ -608,14 +705,6 @@
         [], [`${Q.from} – ${Q.to}`]], numCols: [2], pctCols: [3, 4] });
     }
     if (R.cmp && R.cmp.length) sheets.push({ name: t("與主檔 PO Graph 核對").slice(0, 31), rows: [[t("列名"), t("重算"), t("主檔"), t("差異"), "CTE " + t("重算"), "CTE " + t("主檔"), "Central " + t("重算"), "Central " + t("主檔")], ...R.cmp.map((x) => [x.label, r2(x.mine), r2(x.master), r2(x.mine - x.master), r2(x.mineCte), r2(x.masterCte), r2(x.mineCen), r2(x.masterCen)])], numCols: [1, 2, 3, 4, 5, 6, 7] });
-    if (R.cust) {
-      const U = R.cust, ut = U.total || 0, us = (a) => (ut ? a / ut : 0);
-      const rows = [[`Customer Order Details ${U.from}～${U.to}`], [t("訂單金額"), r2(U.total)], [t("訂單數"), null, null, U.orders], [t("料號列"), null, null, null, U.lines], []];
-      for (const [title, list] of [[t("依 NS"), U.ns], [t("依 Subject"), U.subject], [t("依 Order Type"), U.type], [t("依 Item Type"), U.item]]) {
-        rows.push([title], ["", t("金額"), t("占比"), t("訂單數"), t("列數")], ...list.map((x) => [x.key + (x.name ? " " + x.name : ""), r2(x.amt), us(x.amt), x.orders, x.lines]), []);
-      }
-      sheets.push({ name: "Customer Orders", rows, numCols: [1], pctCols: [2] });
-    }
     sheets.push({ name: t("資料檢查"), rows: [[t("說明")], ...R.checks.map((c) => [tf(c.key, ...c.args)])] });
     try {
       status(t("計算中…"));
@@ -627,9 +716,174 @@
     } catch (err) { status("✕ " + err.message); }
   });
 
+
+  // ------------------------------------------------------------ PO Raised Amount
+  const RED = "#C0392B", NAVY = "#1F4E9A";
+  // 直條＋虛線（例：今年各月金額，與去年、今年的月平均）
+  function vbars(title, items, lines, legend) {
+    if (!items.length) return "";
+    const HT = 200, max = Math.max(1, ...items.map((x) => x.value), ...lines.map((l) => l.value || 0));
+    let h = `<div class="ch-title">${esc(title)}</div>`;
+    if (legend) h += `<div class="hb-legend">${legend.map(([n, c, dash]) => `<span><i style="background:${dash ? "transparent" : c};${dash ? `border-top:2px dashed ${c};height:0;margin-top:6px` : ""}"></i>${esc(n)}</span>`).join("")}</div>`;
+    h += `<div class="poa-vb">` + items.map((x) => `<div class="c"><b>${esc(mk(x.value))}</b><div class="a"><i style="height:${x.value / max * HT}px;background:${x.color || BLUE}" title="${esc(x.label)}: ${esc(mk(x.value))}"></i></div><span>${esc(x.label)}</span></div>`).join("");
+    h += lines.filter((l) => l.value).map((l, i) => `<div class="base" style="top:${4 + 18 + (HT - l.value / max * HT)}px;border-top-color:${l.color}"><em style="color:${l.color};${i % 2 ? "left:0" : "right:0"}">${esc(l.label)} ${esc(mk(l.value))}</em></div>`).join("");
+    return h + `</div>`;
+  }
+  const rzLabel = (k) => `${k.slice(0, 4)} ${["Jan.", "Feb.", "Mar.", "Apr.", "May.", "Jun.", "Jul.", "Aug.", "Sep.", "Oct.", "Nov.", "Dec."][+k.slice(5) - 1]}`;
+  const RZ_GROUPS = [["import", "匯入檔的期間"], ["week", "週"], ["month", "月"], ["quarter", "季"], ["year", "年"]];
+  function fillRzPeriods(P, keep) {
+    const sel = $("rz-period"), cur = keep ? sel.value : P.def;
+    sel.innerHTML = RZ_GROUPS.map(([g, name]) => {
+      const opts = P.list.filter((p) => p.group === g);
+      return opts.length ? `<optgroup label="${esc(t(name))}">${opts.map((p) => `<option value="${esc(p.key)}" title="${esc(p.file || "")}">${esc(p.label)}${p.partial ? esc(t("（本週至今）")) : ""}</option>`).join("")}</optgroup>` : "";
+    }).join("");
+    sel.value = P.list.some((p) => p.key === cur) ? cur : P.def;
+  }
+  async function runRaised() {
+    if (!ST || !ST.cust) return;
+    setBusy(true); status(t("計算中…"));
+    try { rzResult = await call("raised", { period: $("rz-period").value, rules: RULES }); renderRaised(); status(t("完成")); }
+    catch (err) { status("✕ " + err.message); }
+    finally { setBusy(false); }
+  }
+  $("rz-period").addEventListener("change", runRaised);
+
+  function renderRaised() {
+    const R = rzResult; if (!R) return;
+    const P = R.period, LY = R.LY, CY = R.CY, NS = R.NS;
+    fillRzPeriods(R.periods, true);
+    const lyAvg = LY ? LY.avg : null;
+    const mtdKey = R.to.slice(0, 7), mtd = (R.months.find((m) => m.key === mtdKey) || {}).tot || 0;
+    const ytd = R.months.filter((m) => m.key.slice(0, 4) === String(R.cy)).reduce((s, m) => s + m.tot, 0);
+    const highNs = R.nsRows.filter((x) => x.high);
+    $("rz-kpis").innerHTML = kpis([
+      [`${t("期間金額")} · ${P.label}`, mk(P.tot), vsPrev(P.tot, P.prev, P.prevLabel), P.prev && P.tot / P.prev <= 20 ? cls(P.tot / P.prev - 1) : ""],
+      [`${t("本月累計")} · ${rzLabel(mtdKey)}`, mk(mtd), lyAvg ? tf("{0} 年月平均 {1}（{2}）", R.ly, mk(lyAvg), pct(mtd / lyAvg)) : t("沒有去年資料"), lyAvg && mtd > lyAvg ? "up" : ""],
+      [`${t("年累計")} · ${R.cy}`, mk(ytd), CY ? tf("今年月平均 {0}", mk(CY.avg)) : ""],
+      P.isMonth ? [t("高於去年月平均的 NS"), `${highNs.length} / ${NS.length}`, highNs.map((x) => x.ns).join("、") || "—", highNs.length ? "up" : ""] : [t("訂單數"), n0(P.orders), tf("{0} 列", n0(P.lines))],
+    ]);
+    const icon = { ok: "✔", warn: "⚠", info: "ℹ" };
+    $("rz-checks").innerHTML = R.checks.map((c) => `<li class="inv-${c.level}"><span>${icon[c.level]}</span> ${esc(tf(c.key, ...c.args))}</li>`).join("");
+    $("rz-sel-title").textContent = tf("期間：{0}（{1} 至 {2}）", P.label, P.from, P.to) + "　" + mk(P.tot) + (P.file ? `　｜　${P.file}` : "");
+
+    // 趨勢圖：今年各月（高於去年月平均標紅）＋去年、今年月平均
+    const cyMonths = R.months.filter((m) => m.key.slice(0, 4) === String(R.cy));
+    $("rz-trend").innerHTML = vbars(`PO Raised Amount: ${R.cy} Monthly`, cyMonths.map((m) => ({ label: rzLabel(m.key).slice(5), value: m.tot, color: lyAvg && m.tot > lyAvg ? RED : BLUE })),
+      [{ value: lyAvg, label: `${R.ly} monthly avg`, color: RED }, { value: CY ? CY.avg : 0, label: `${R.cy} monthly avg`, color: NAVY }],
+      [[`${R.cy} monthly amount`, BLUE], ["Above last year's average", RED], [`${R.ly} monthly avg`, RED, true], [`${R.cy} monthly avg`, NAVY, true]]);
+
+    // by NS 矩陣：去年合計與月平均、今年各月、今年合計與月平均、本月各週
+    const cell = (v, avg, isM, cur) => ({ v: v ? usd(v) : "", c: [isM && avg != null && v > avg ? "rz-high" : "", cur ? "rz-cur" : ""].join(" ") });
+    const head = ["", ...NS, t("合計")];
+    const rows = [];
+    for (const y of R.years) {
+      if (y.y < R.ly) continue;
+      if (y.y === R.ly) {
+        rows.push({ cls: "grp", cells: [`${y.y} TTL`, ...NS.map((n) => usd(y.ns[n] || 0)), usd(y.tot)] });
+        rows.push({ cls: "poa-avg", cells: [`${y.y} Monthly Average`, ...NS.map((n) => usd(y.nsAvg[n] || 0)), usd(y.avg)] });
+      }
+    }
+    for (const m of cyMonths) {
+      const cur = P.isMonth && P.monthKey === m.key;
+      rows.push({ cells: [rzLabel(m.key) + (m.src === "hist" ? " *" : ""), ...NS.map((n) => cell(m.ns[n] || 0, LY ? LY.nsAvg[n] || 0 : null, true, cur)), cell(m.tot, lyAvg, true, cur)] });
+    }
+    if (CY) {
+      const cyNs = {}; for (const m of cyMonths) for (const [k, v] of Object.entries(m.ns)) cyNs[k] = (cyNs[k] || 0) + v;
+      rows.push({ cls: "grp", cells: [`${R.cy} TTL`, ...NS.map((n) => usd(cyNs[n] || 0)), usd(CY.tot)] });
+      rows.push({ cls: "poa-avg", cells: [`${R.cy} Monthly Average`, ...NS.map((n) => usd((cyNs[n] || 0) / CY.n)), usd(CY.avg)] });
+    }
+    for (const w of R.weeks) {
+      const cur = !P.isMonth && P.from === w.from && P.to === w.to;
+      rows.push({ cls: cur ? "rz-cur" : "", cells: ["　" + w.label, ...NS.map((n) => (w.ns[n] ? usd(w.ns[n]) : "")), usd(w.tot)] });
+    }
+    $("rz-nsmat").innerHTML = `<div class="rz-mat">${table(head, rows, { num: head.map((_, i) => i).filter((i) => i > 0), tall: true })}</div>` +
+      (cyMonths.some((m) => m.src === "hist") ? `<div class="caption">${esc(t("* 這個月份用 Raised Amount 主檔的數字（明細沒有涵蓋整個月）。"))}</div>` : "");
+
+    // 各 NS：本期 vs 去年月平均，與原因
+    const nsList = [...R.nsRows].sort((a, b) => b.amt - a.amt);
+    const reason = (p) => (p ? `${proj(p[0])}（${mk(p[1])}）` : "");
+    $("rz-ns").innerHTML = table(["NS", t("金額"), t("去年月平均"), t("差異"), t("差異率"), t("最高專案"), t("最高 Subject"), t("最高訂單")],
+      nsList.map((x) => ({ cls: x.high ? "rz-high" : "", cells: [x.ns, usd(x.amt), x.lyAvg != null ? usd(x.lyAvg) : "", x.diff != null ? (x.diff > 0 ? "+" : "−") + usd(Math.abs(x.diff)) : "", x.rate != null ? spct(x.rate) : "",
+        x.topProj ? H(`<span title="${esc(x.topProj[0])}">${esc(reason(x.topProj))}</span>`) : "", x.topSubj ? `${x.topSubj[0]}（${mk(x.topSubj[1])}）` : "", x.topOrder ? `${x.topOrder[0]}（${mk(x.topOrder[1])}）` : ""] }))
+        .concat([{ cls: "grp", cells: [t("合計"), usd(P.tot), lyAvg != null ? usd(lyAvg) : "", lyAvg != null ? (P.tot - lyAvg > 0 ? "+" : "−") + usd(Math.abs(P.tot - lyAvg)) : "", lyAvg ? spct(P.tot / lyAvg - 1) : "", "", "", ""] }]),
+      { num: [1, 2, 3, 4] });
+    $("rz-ns-ch").innerHTML = hbar(`NS Orders: ${P.label}` + (P.isMonth ? " vs Last Year's Monthly Average" : ""), nsList.filter((x) => x.amt || x.lyAvg).map((x) => ({ label: x.ns, value: x.amt, share: P.tot ? x.amt / P.tot : 0, color: x.high ? RED : BLUE, ref: P.isMonth ? x.lyAvg : null })),
+      { legend: P.isMonth ? [["Above last year's average", RED], ["Not above", BLUE], ["│ Last year's monthly average", "transparent"]] : null, refName: `${R.ly} monthly avg` });
+
+    // by PO-Type
+    const tl = [...R.typeRows].sort((a, b) => b.amt - a.amt);
+    $("rz-type").innerHTML = table(["PO Type", `${R.ly} ${t("月平均")}`, `${R.cy} ${t("月平均")}`, t("金額"), "Difference Rate", "Remark"],
+      tl.map((x) => ({ cls: x.high ? "rz-high" : "", cells: [x.type === "(blank)" ? t("未分類") : x.type, x.lyAvg != null ? usd(x.lyAvg) : "", x.cyAvg != null ? usd(x.cyAvg) : "", usd(x.amt), x.rate != null && P.isMonth ? spct(x.rate) : "", x.topSubj ? `${x.topSubj[0]}  ${mk(x.topSubj[1])}` : ""] }))
+        .concat([{ cls: "grp", cells: [t("合計"), lyAvg != null ? usd(lyAvg) : "", CY ? usd(CY.avg) : "", usd(P.tot), lyAvg && P.isMonth ? spct(P.tot / lyAvg - 1) : "", ""] }]), { num: [1, 2, 3, 4] });
+    $("rz-type-ch").innerHTML = hbar(`PO Raised Amount by PO Type: ${P.label}`, tl.filter((x) => x.amt).map((x) => ({ label: x.type === "(blank)" ? "Unclassified" : x.type, value: x.amt, share: P.tot ? x.amt / P.tot : 0, color: x.high ? RED : BLUE, ref: P.isMonth ? x.lyAvg : null })),
+      { legend: P.isMonth ? [["Above last year's average", RED], ["Not above", BLUE]] : null, refName: `${R.ly} monthly avg` });
+    // PO Type × 今年各月
+    const types = [...new Set([...tl.map((x) => x.type), ...cyMonths.flatMap((m) => Object.keys(m.type))])];
+    $("rz-typemat").innerHTML = `<div class="section" style="font-size:.95rem">${esc(t("by PO-Type：今年各月"))}</div><div class="rz-mat">` + table(["PO Type", `${R.ly} ${t("月平均")}`, ...cyMonths.map((m) => rzLabel(m.key).slice(5)), `${R.cy} ${t("月平均")}`],
+      types.map((ty) => ({ cells: [ty === "(blank)" ? t("未分類") : ty, LY ? usd(LY.typeAvg[ty] || 0) : "", ...cyMonths.map((m) => cell(m.type[ty] || 0, LY ? LY.typeAvg[ty] || 0 : null, true, P.isMonth && P.monthKey === m.key)),
+        CY ? usd(cyMonths.reduce((s, m) => s + (m.type[ty] || 0), 0) / CY.n) : ""] })), { num: [...Array(cyMonths.length + 3).keys()].slice(1), tall: true }) + `</div>`;
+
+    // 訂單、Subject、料號
+    $("rz-orders").innerHTML = table([t("訂單號"), "NS", t("下單日"), "Subject", "PO Type", t("列數"), t("金額"), t("占比")],
+      R.orders.map((o) => ({ cells: [o.key, o.ns, o.date, short(o.subject, 40), o.type || t("未分類"), n0(o.lines), usd(o.amt), pct(P.tot ? o.amt / P.tot : 0)] })), { num: [5, 6, 7] });
+    $("rz-orders-ch").innerHTML = hbar(`Top ${R.orders.length} Orders: ${P.label}`, R.orders.map((o) => ({ label: `${o.key} (${o.ns})`, value: o.amt, share: P.tot ? o.amt / P.tot : 0 })));
+    $("rz-subj").innerHTML = table(["Subject", "PO Type", t("列數"), t("金額"), t("占比")],
+      R.subjects.map((o) => ({ cells: [o.key, o.type || t("未分類"), n0(o.lines), usd(o.amt), pct(P.tot ? o.amt / P.tot : 0)] })), { num: [2, 3, 4] });
+    $("rz-subj-ch").innerHTML = hbar(`Top ${R.subjects.length} Subjects: ${P.label}`, R.subjects.map((o) => ({ label: short(o.key, 32), full: o.key, value: o.amt, share: P.tot ? o.amt / P.tot : 0 })));
+    $("rz-parts").innerHTML = table([t("料號"), t("說明"), t("數量"), t("金額"), t("占比"), t("專案")],
+      R.parts.map((o) => ({ cells: [o.key, short(o.desc, 36), n0(o.qty), usd(o.amt), pct(P.tot ? o.amt / P.tot : 0), projCell(o.proj)] })), { num: [2, 3, 4] });
+    $("rz-parts-ch").innerHTML = hbar(`Top ${R.parts.length} Parts: ${P.label}`, R.parts.map((o) => ({ label: o.key, full: `${o.key} ${o.desc || ""}`, value: o.amt, share: P.tot ? o.amt / P.tot : 0 })));
+
+    // Q_Project
+    if (R.qp) {
+      const Q = R.qp, qt = Q.total || 0;
+      $("rz-qp-title").textContent = tf("Q_Project：{0}（{1} 至 {2}）前 6 大專案", Q.label, Q.from, Q.to);
+      $("rz-qp-note").textContent = (Q.picked ? t("依報告期間選的季計算。") : t("報告期間不是季時，用最近一個已結束的季；在「報告期間」選某一季可改看那一季。")) + " " + (Q.src === "crit" ? t("專案依 AAP Critical Report 對應。") : t("沒有匯入 Critical Report，專案用明細本身的 Project 欄。"));
+      const top6 = Q.top.reduce((s, x) => s + x.tot, 0);
+      $("rz-qp-kpis").innerHTML = kpis([[tf("{0} 季總額", Q.label), mk(qt), tf("{0} 個專案", n0(Q.nProj))], [t("前 6 大專案合計（專用＋共用）"), mk(top6)], [t("查無專案的料號"), mk(Q.none), "", Q.none ? "up" : ""]]);
+      $("rz-qp").innerHTML = table(["#", t("專案"), t("專用料"), t("共用料"), t("合計"), t("最高的 NS")],
+        Q.top.map((x, i) => ({ cells: [i + 1, x.proj, usd(x.ded), usd(x.com), usd(x.tot), x.maxNs ? `${x.maxNs[0]}，${mk(x.maxNs[1])}` : ""] })), { num: [0, 2, 3, 4] });
+      $("rz-qp-ch").innerHTML = hbar(`Q_Project ${Q.label}: Top 6 Projects`, Q.top.map((x, i) => ({ label: `${i + 1}. ${x.proj}`, value: x.tot, segs: [{ name: "Dedicated", value: x.ded, color: BLUE }, { name: "Common", value: x.com, color: GREY }] })),
+        { legend: [["Dedicated parts", BLUE], ["Common parts", GREY]] });
+      $("rz-qp-ns").innerHTML = `<div class="section" style="font-size:.95rem">${esc(t("前 6 大專案：各 NS 的專用料金額（每個專案最高的 NS 標紅）"))}</div><div class="rz-mat">` +
+        table([t("專案"), ...NS, t("合計")], Q.top.map((x) => ({ cells: [x.proj, ...NS.map((n) => ({ v: x.byNs[n] ? usd(x.byNs[n]) : "", c: x.maxNs && x.maxNs[0] === n ? "rz-high" : "" })), usd(x.ded)] })), { num: [...Array(NS.length + 2).keys()].slice(1) }) + `</div>`;
+      $("rz-qp-wrap").style.display = "";
+    } else $("rz-qp-wrap").style.display = "none";
+    $("rz-result").style.display = "";
+    $("rz-xlsx").disabled = false;
+  }
+
+  $("rz-xlsx").addEventListener("click", async () => {
+    const R = rzResult; if (!R) return;
+    const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100), P = R.period, NS = R.NS;
+    const cyMonths = R.months.filter((m) => m.key.slice(0, 4) === String(R.cy));
+    const sheets = [];
+    const nsRows = [["", ...NS, "Total"]];
+    for (const y of R.years) if (y.y === R.ly) { nsRows.push([`${y.y} TTL`, ...NS.map((n) => r2(y.ns[n] || 0)), r2(y.tot)], [`${y.y} Monthly Average`, ...NS.map((n) => r2(y.nsAvg[n] || 0)), r2(y.avg)]); }
+    for (const m of cyMonths) nsRows.push([rzLabel(m.key), ...NS.map((n) => r2(m.ns[n] || 0)), r2(m.tot)]);
+    for (const w of R.weeks) nsRows.push([w.label, ...NS.map((n) => r2(w.ns[n] || 0)), r2(w.tot)]);
+    sheets.push({ name: "by NS", rows: nsRows, numCols: [...Array(NS.length + 2).keys()].slice(1) });
+    sheets.push({ name: "NS vs LY avg", rows: [[tf("期間：{0}（{1} 至 {2}）", P.label, P.from, P.to)], ["NS", t("金額"), t("去年月平均"), t("差異"), t("差異率"), t("最高專案"), t("最高 Subject"), t("最高訂單")],
+      ...R.nsRows.map((x) => [x.ns, r2(x.amt), r2(x.lyAvg), r2(x.diff), x.rate, x.topProj ? `${x.topProj[0]} ${mk(x.topProj[1])}` : "", x.topSubj ? `${x.topSubj[0]} ${mk(x.topSubj[1])}` : "", x.topOrder ? `${x.topOrder[0]} ${mk(x.topOrder[1])}` : ""])], numCols: [1, 2, 3], pctCols: [4] });
+    sheets.push({ name: "by PO-Type", rows: [["PO Type", `${R.ly} Monthly Average`, `${R.cy} Monthly Average`, P.label, "Difference Rate", "Remark"],
+      ...R.typeRows.map((x) => [x.type, r2(x.lyAvg), r2(x.cyAvg), r2(x.amt), x.rate, x.topSubj ? `${x.topSubj[0]}  ${mk(x.topSubj[1])}` : ""])], numCols: [1, 2, 3], pctCols: [4] });
+    sheets.push({ name: "Orders", rows: [["Order Number", "NS", "Order Date", "Subject", "PO Type", "Lines", "Amount"], ...R.orders.map((o) => [o.key, o.ns, o.date, o.subject, o.type, o.lines, r2(o.amt)])], numCols: [6] });
+    if (R.qp) sheets.push({ name: "Q_Project " + R.qp.label, rows: [["#", "Project", "Dedicated Part", "Common Part", "Total", ...NS, "Max NS"],
+      ...R.qp.top.map((x, i) => [i + 1, x.proj, r2(x.ded), r2(x.com), r2(x.tot), ...NS.map((n) => r2(x.byNs[n] || 0)), x.maxNs ? `${x.maxNs[0]}, ${mk(x.maxNs[1])}` : ""])], numCols: [...Array(NS.length + 3).keys()].slice(2) });
+    sheets.push({ name: t("資料檢查"), rows: [[t("說明")], ...R.checks.map((c) => [tf(c.key, ...c.args)])] });
+    try {
+      status(t("計算中…"));
+      const out = await call("export", { sheets, name: `PO_Raised_Amount_${R.to}.xlsx`, detail: "raw data", kind: "raised" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([out.buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      a.download = out.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      status(t("完成"));
+    } catch (err) { status("✕ " + err.message); }
+  });
+
   // 語言切換：app.js 改完 localStorage 後再套用
   const ls = $("lang-sel");
-  if (ls) ls.addEventListener("change", () => setTimeout(() => { applyText(); renderImports(); renderRules(); $("poa-log").innerHTML = ""; if (ST && ST.po) fillPeriods(ST.po.periods, true); if (result) render(); }, 60));
+  if (ls) ls.addEventListener("change", () => setTimeout(() => { applyText(); renderImports(); renderRules(); $("poa-log").innerHTML = ""; if (ST && ST.po) fillPeriods(ST.po.periods, true); if (result) render(); if (rzResult) renderRaised(); }, 60));
   applyText();
   renderRules();
   setBusy(false);

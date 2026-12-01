@@ -243,6 +243,25 @@
   #poa-graph tr.grp td:first-child { background:var(--stripe); }
   #poa-graph tr.poa-sel td:first-child { background:var(--hover); }
   .poa-charts .chart { min-width:0; }
+  .poa-views { display:flex; gap:6px; flex-wrap:wrap; margin:16px 0 4px; }
+  .poa-views .btn.active { background:var(--navy); color:var(--gold); }
+  .poa-rules-h { font-size:.95rem; margin:12px 0 4px; }
+  .poa-vb { position:relative; display:flex; gap:6px; align-items:flex-end; padding-top:4px; overflow-x:auto; }
+  .poa-vb .c { flex:1; min-width:46px; max-width:110px; display:flex; flex-direction:column; align-items:center; }
+  .poa-vb .c b { height:18px; font-size:.72rem; white-space:nowrap; color:var(--ink); }
+  .poa-vb .c .a { height:200px; width:100%; display:flex; align-items:flex-end; justify-content:center; }
+  .poa-vb .c .a i { width:70%; display:block; border-radius:3px 3px 0 0; }
+  .poa-vb .c span { height:34px; font-size:.7rem; text-align:center; line-height:1.15; color:var(--mute); padding-top:3px; }
+  .poa-vb .base { position:absolute; left:0; right:0; border-top:2px dashed; pointer-events:none; }
+  .poa-vb .base em { position:absolute; top:-17px; font-size:.7rem; font-style:normal; font-weight:700; background:var(--card); padding:0 4px; white-space:nowrap; }
+  .poa-hb-row .b { position:relative; }
+  .poa-hb-row .b .ref { position:absolute; top:-3px; bottom:-3px; width:0; border-left:2px solid var(--ink); }
+  .poa-hb-row .b .seg { display:inline-block; height:100%; }
+  td.rz-high, tr.rz-high td { color:#C0392B; font-weight:700; }
+  td.rz-cur, tr.rz-cur td { color:#1F4E9A; font-weight:700; background:#E3ECFA !important; }
+  td.rz-cur.rz-high { color:#C0392B; }
+  #tab-poa #rz-nsmat td, #tab-poa #rz-typemat td, #tab-poa #rz-qp-ns td, #tab-poa #rz-ns td:first-child, #tab-poa #rz-orders td:first-child,
+  #tab-poa #rz-parts td:first-child, #tab-poa #rz-type td:first-child, #tab-poa #rz-qp td:nth-child(2) { white-space:nowrap; overflow-wrap:normal; }
   /* 圖表不要外框與格線 */
   #tab-poa .chart { border:0; background:transparent; padding:6px 0; }
   .poa-block { border-top:1px dashed var(--line); margin-top:14px; padding-top:2px; }
@@ -566,16 +585,13 @@
   <!-- 採購報表：AAP PO to ODM（PAP PO Amount／AAP PO Purchase Report 週報）。程式在 po_report.js（畫面）與 po_worker.js（讀檔與計算），
        文字檔（CSV／TXT）由 tabular.js 讀；不需要瀏覽器版 Python。 -->
   <section class="tab" id="tab-poa">
-    <div class="section" data-p="AAP PO 採購報表（AAP PO to ODM）">AAP PO 採購報表（AAP PO to ODM）</div>
+    <div class="section" data-p="採購報表（AAP PO to ODM／PO Raised Amount）">採購報表（AAP PO to ODM／PO Raised Amount）</div>
     <div class="row panel">
       <label><span data-p="匯入檔案（可多選，自動辨識類型）">匯入檔案（可多選，自動辨識類型）</span><span class="file"><input type="file" id="poa-files" multiple accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
-      <label><span data-p="報告期間">報告期間</span><select id="poa-period" disabled></select></label>
-      <button class="btn" id="poa-xlsx" disabled data-p="匯出 Excel">匯出 Excel</button>
       <span class="small" id="poa-status"></span>
     </div>
-    <div class="caption" data-p="可一次選多個檔案或直接拖進來，Excel、CSV、TXT 都可以；系統依欄位自動辨識：Supplier PO 明細（HUB 向供應商下的 PO 明細，主檔的 Supplier PO order details 工作表或系統的 Supplier PO Detail Report）、AAP Critical Report、Customer Order Details（NS 向 HUB 下的訂單）。">可一次選多個檔案或直接拖進來，Excel、CSV、TXT 都可以；系統依欄位自動辨識：Supplier PO 明細（HUB 向供應商下的 PO 明細，主檔的 Supplier PO order details 工作表或系統的 Supplier PO Detail Report）、AAP Critical Report、Customer Order Details（NS 向 HUB 下的訂單）。</div>
-    <div class="caption" data-p="匯入的資料存在這台電腦的瀏覽器裡（不會上傳），下次開啟自動載入。同一份檔案不會重複匯入；同一 PO＋LineItem＋料號只算一次，以資料日期較新的匯入為準；Critical Report 只保留最新一份。傳錯的檔案在下方按「刪除」即可。">匯入的資料存在這台電腦的瀏覽器裡（不會上傳），下次開啟自動載入。同一份檔案不會重複匯入；同一 PO＋LineItem＋料號只算一次，以資料日期較新的匯入為準；Critical Report 只保留最新一份。傳錯的檔案在下方按「刪除」即可。</div>
-    <ul class="inv-checks" id="poa-need" style="display:none"><li class="inv-warn"><span>⚠</span> <span data-p="還缺 Supplier PO 明細，報表才會產生：請匯入 PAP PO Amount 主檔（含 Supplier PO order details 工作表），或系統的 Supplier PO Detail Report。">還缺 Supplier PO 明細，報表才會產生：請匯入 PAP PO Amount 主檔（含 Supplier PO order details 工作表），或系統的 Supplier PO Detail Report。</span></li></ul>
+    <div class="caption" data-p="可一次選多個檔案或直接拖進來，Excel、CSV、TXT 都可以；系統依欄位自動辨識檔案類型。AAP PO to ODM 用 Supplier PO 明細（主檔的 Supplier PO order details 工作表或系統的 Supplier PO Detail Report）；PO Raised Amount 用 Customer Order Details（PLS 的 NS 訂單），歷史月份請匯入 Raised Amount 主檔；兩份報表都用 AAP Critical Report 對專案。">可一次選多個檔案或直接拖進來，Excel、CSV、TXT 都可以；系統依欄位自動辨識檔案類型。AAP PO to ODM 用 Supplier PO 明細（主檔的 Supplier PO order details 工作表或系統的 Supplier PO Detail Report）；PO Raised Amount 用 Customer Order Details（PLS 的 NS 訂單），歷史月份請匯入 Raised Amount 主檔；兩份報表都用 AAP Critical Report 對專案。</div>
+    <div class="caption" data-p="匯入的資料存在這台電腦的瀏覽器裡（不會上傳），下次開啟自動載入。同一份檔案不會重複匯入；重複的明細列只算一次，以資料日期較新的匯入為準；Critical Report 只保留最新一份。傳錯的檔案在下方按「刪除」即可。">匯入的資料存在這台電腦的瀏覽器裡（不會上傳），下次開啟自動載入。同一份檔案不會重複匯入；重複的明細列只算一次，以資料日期較新的匯入為準；Critical Report 只保留最新一份。傳錯的檔案在下方按「刪除」即可。</div>
     <ul class="inv-checks" id="poa-log"></ul>
     <div id="poa-imp-wrap" style="display:none">
       <div class="row" style="justify-content:space-between;align-items:center;margin:12px 0 6px"><span class="section" style="margin:0" data-p="已匯入的資料">已匯入的資料</span><button class="btn sm" id="poa-clear" data-p="全部清除">全部清除</button></div>
@@ -583,6 +599,7 @@
     </div>
     <details class="poa-rules" id="poa-rules">
       <summary data-p="分類規則（可新增、刪除、修改）">分類規則（可新增、刪除、修改）</summary>
+      <div class="section poa-rules-h">AAP PO to ODM</div>
       <div class="caption" data-p="階段規則：由上往下判斷，第一條符合的為準；欄位留白＝不限，比對不分大小寫。PO Graph 用到的階段名稱是 MP、After MP（Central 只算這兩種）與 CTE，其他名稱都計入 Others。">階段規則：由上往下判斷，第一條符合的為準；欄位留白＝不限，比對不分大小寫。PO Graph 用到的階段名稱是 MP、After MP（Central 只算這兩種）與 CTE，其他名稱都計入 Others。</div>
       <div id="poa-rules-stage"></div>
       <datalist id="poa-cats"><option value="MP"><option value="After MP"><option value="CTE"><option value="FOC"><option value="Quality FOC"><option value="Check"><option value="CANCELLED"></datalist>
@@ -593,14 +610,29 @@
           <label><span data-p="LCM 料號開頭（多個用、分隔）">LCM 料號開頭（多個用、分隔）</span><input id="poa-rules-lcm"></label>
         </div>
       </div>
-      <div class="row">
-        <button class="btn" id="poa-rules-add" data-p="新增一條">新增一條</button>
+      <div class="row"><button class="btn" id="poa-rules-add" data-p="新增一條">新增一條</button></div>
+      <div class="section poa-rules-h" data-p="PO Raised Amount">PO Raised Amount</div>
+      <div class="caption" data-p="PO Type 規則：依 Subject 判斷，由上往下第一條符合的為準；「等於」要整句相同，「包含」只要含有這幾個字，不分大小寫。預設與 Raised Amount 主檔 Z 欄公式相同。">PO Type 規則：依 Subject 判斷，由上往下第一條符合的為準；「等於」要整句相同，「包含」只要含有這幾個字，不分大小寫。預設與 Raised Amount 主檔 Z 欄公式相同。</div>
+      <div id="rz-rules-potype"></div>
+      <div class="poa-rules-lists"><label><span data-p="NS 清單（只算這些 Customer Code，多個用、分隔）">NS 清單（只算這些 Customer Code，多個用、分隔）</span><input id="rz-rules-ns"></label><div></div></div>
+      <div class="row"><button class="btn" id="rz-rules-add" data-p="新增一條 PO Type 規則">新增一條 PO Type 規則</button></div>
+      <div class="row poa-rules-save">
         <button class="btn primary" id="poa-rules-save" data-p="儲存並重算">儲存並重算</button>
         <button class="btn" id="poa-rules-cancel" data-p="取消變更">取消變更</button>
         <button class="btn" id="poa-rules-reset" data-p="恢復預設">恢復預設</button>
         <span class="small" id="poa-rules-state"></span>
       </div>
     </details>
+    <div class="poa-views" role="tablist">
+      <button class="btn" data-view="po" role="tab">AAP PO to ODM（PO Amount）</button>
+      <button class="btn" data-view="raised" role="tab">PO Raised Amount</button>
+    </div>
+    <div id="poa-view-po">
+      <div class="row panel">
+        <label><span data-p="報告期間">報告期間</span><select id="poa-period" disabled></select></label>
+        <button class="btn" id="poa-xlsx" disabled data-p="匯出 Excel">匯出 Excel</button>
+      </div>
+      <ul class="inv-checks" id="poa-need" style="display:none"><li class="inv-warn"><span>⚠</span> <span class="" data-p="還缺 Supplier PO 明細，報表才會產生：請匯入 PAP PO Amount 主檔（含 Supplier PO order details 工作表），或系統的 Supplier PO Detail Report。">還缺 Supplier PO 明細，報表才會產生：請匯入 PAP PO Amount 主檔（含 Supplier PO order details 工作表），或系統的 Supplier PO Detail Report。</span></li></ul>
     <div id="poa-result" style="display:none">
       <div class="kpis" id="poa-kpis"></div>
       <div class="section" data-p="資料檢查">資料檢查</div>
@@ -649,29 +681,56 @@
         <div class="caption" data-p="主檔的 PO Graph 多為貼上的數值；系統轉換前貼上的月份，因之後取消未交部分而與目前明細不同，屬正常。">主檔的 PO Graph 多為貼上的數值；系統轉換前貼上的月份，因之後取消未交部分而與目前明細不同，屬正常。</div>
         <div class="two"><div class="chart" id="poa-cmp-ch"></div><div id="poa-cmp"></div></div>
       </div>
-      <div id="poa-cust-wrap">
-        <div class="section" data-p="Customer Order Details（NS 向 HUB 下單）">Customer Order Details（NS 向 HUB 下單）</div>
-        <div class="kpis" id="poa-cust-kpis"></div>
-      <div class="poa-block">
-        <div class="section" data-p="依 NS">依 NS</div>
-        <div class="two"><div class="chart" id="poa-cust-ns-ch"></div><div id="poa-cust-ns"></div></div>
+    </div>
+    </div>
+    <div id="poa-view-raised" style="display:none">
+      <div class="row panel">
+        <label><span data-p="報告期間">報告期間</span><select id="rz-period" disabled></select></label>
+        <button class="btn" id="rz-xlsx" disabled data-p="匯出 Excel">匯出 Excel</button>
       </div>
-      <div class="poa-block">
-        <div class="section" data-p="依 Subject">依 Subject</div>
-        <div class="two"><div class="chart" id="poa-cust-subject-ch"></div><div id="poa-cust-subject"></div></div>
-      </div>
-      <div class="poa-block">
-        <div class="section" data-p="依 Order Type">依 Order Type</div>
-        <div class="two"><div class="chart" id="poa-cust-type-ch"></div><div id="poa-cust-type"></div></div>
-      </div>
-      <div class="poa-block">
-        <div class="section" data-p="依 Item Type">依 Item Type</div>
-        <div class="two"><div class="chart" id="poa-cust-item-ch"></div><div id="poa-cust-item"></div></div>
-      </div>
-      <div class="poa-block">
-        <div class="section" data-p="前 15 大料號">前 15 大料號</div>
-        <div class="two"><div class="chart" id="poa-cust-parts-ch"></div><div id="poa-cust-parts"></div></div>
-      </div>
+      <ul class="inv-checks" id="rz-need" style="display:none"><li class="inv-warn"><span>⚠</span> <span class="" data-p="還缺 Customer Order Details，報表才會產生：請匯入 PLS 的 Customer order details（Report → Common Reports），或 Raised Amount 主檔（含 raw data、by NS 工作表）。">還缺 Customer Order Details，報表才會產生：請匯入 PLS 的 Customer order details（Report → Common Reports），或 Raised Amount 主檔（含 raw data、by NS 工作表）。</span></li></ul>
+      <div id="rz-result" style="display:none">
+        <div class="kpis" id="rz-kpis"></div>
+        <div class="section" data-p="資料檢查">資料檢查</div>
+        <ul class="inv-checks" id="rz-checks"></ul>
+        <div class="section poa-period-title" id="rz-sel-title"></div>
+        <div class="poa-block wide">
+          <div class="section" data-p="by NS：各月金額">by NS：各月金額</div>
+          <div class="caption" data-p="柱狀是今年各月金額，兩條虛線是去年與今年的月平均。下表月份列中，高於該 NS 去年月平均的格子標紅；目前選的期間標藍。週只看金額，不比較。">柱狀是今年各月金額，兩條虛線是去年與今年的月平均。下表月份列中，高於該 NS 去年月平均的格子標紅；目前選的期間標藍。週只看金額，不比較。</div>
+          <div class="chart" id="rz-trend"></div>
+          <div id="rz-nsmat"></div>
+        </div>
+        <div class="poa-block wide">
+          <div class="section" data-p="各 NS：本期與去年月平均比較，及原因">各 NS：本期與去年月平均比較，及原因</div>
+          <div class="caption" data-p="選「月」時，高於去年月平均的 NS 標紅，並列出該 NS 金額最高的專案、Subject 與訂單，作為說明原因的依據。">選「月」時，高於去年月平均的 NS 標紅，並列出該 NS 金額最高的專案、Subject 與訂單，作為說明原因的依據。</div>
+          <div class="two"><div class="chart" id="rz-ns-ch"></div><div id="rz-ns"></div></div>
+        </div>
+        <div class="poa-block wide">
+          <div class="section" data-p="by PO-Type">by PO-Type</div>
+          <div class="caption" data-p="Difference Rate＝本期 ÷ 去年月平均 − 1；高於去年月平均標紅；Remark 是該 PO Type 金額最高的 Subject。">Difference Rate＝本期 ÷ 去年月平均 − 1；高於去年月平均標紅；Remark 是該 PO Type 金額最高的 Subject。</div>
+          <div class="two"><div class="chart" id="rz-type-ch"></div><div id="rz-type"></div></div>
+        </div>
+        <div id="rz-typemat"></div>
+        <div class="poa-block">
+          <div class="section" data-p="金額最高的訂單（前 20）">金額最高的訂單（前 20）</div>
+          <div class="two"><div class="chart" id="rz-orders-ch"></div><div id="rz-orders"></div></div>
+        </div>
+        <div class="poa-block">
+          <div class="section" data-p="金額最高的 Subject（前 15）">金額最高的 Subject（前 15）</div>
+          <div class="two"><div class="chart" id="rz-subj-ch"></div><div id="rz-subj"></div></div>
+        </div>
+        <div class="poa-block">
+          <div class="section" data-p="金額最高的料號（前 15）">金額最高的料號（前 15）</div>
+          <div class="two"><div class="chart" id="rz-parts-ch"></div><div id="rz-parts"></div></div>
+        </div>
+        <div id="rz-qp-wrap" class="poa-block">
+          <div class="section" id="rz-qp-title"></div>
+          <div class="caption" data-p="Q_Project：專用料（料號只屬一個專案）與共用料（屬多個專案，每個專案都計入）合計，取前 6 名；各 NS 金額為專用料，標出每個專案金額最高的 NS。">Q_Project：專用料（料號只屬一個專案）與共用料（屬多個專案，每個專案都計入）合計，取前 6 名；各 NS 金額為專用料，標出每個專案金額最高的 NS。</div>
+          <div class="caption" id="rz-qp-note"></div>
+          <div class="kpis" id="rz-qp-kpis"></div>
+          <div class="two"><div class="chart" id="rz-qp-ch"></div><div id="rz-qp"></div></div>
+          <div id="rz-qp-ns"></div>
+        </div>
       </div>
     </div>
   </section>
@@ -725,6 +784,6 @@
 <!-- 庫存報告分頁；?v= 與 inventory.js 內的 V 一致 -->
 <script src="inventory.js?v=2026-12-01a"></script>
 <!-- 採購報表分頁；?v= 與 po_report.js 內的 V 一致 -->
-<script src="po_report.js?v=2026-12-01c"></script>
+<script src="po_report.js?v=2026-12-01d"></script>
 </body>
 </html>

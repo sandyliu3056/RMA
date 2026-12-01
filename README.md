@@ -164,6 +164,18 @@ openpyxl、python-pptx 等純 Python 套件放在 `wheels/`，網頁自己載入
 - 格式：表格金額 `$` 兩位小數、百分比兩位小數；KPI 與圖表用 $M／$K（兩位小數）。圖表文字一律英文、沒有外框與格線，顏色 MP 藍 (91,155,213)、After MP 橘 (237,125,49)、CTE 綠 (112,173,71)、其他灰，類別圖由高到低排序。
 - 匯出 Excel：PO Graph、期間明細、Q_Project、主檔核對、Customer Orders、資料檢查，以及加上 Category、Central、MBO／LCM、Topmost PN、Project 的 PO 明細；金額格式 `$#,##0.00`、百分比 `0.00%`。
 
+## 採購報表分頁：PO Raised Amount（NS 向 HUB 下單）
+
+和 AAP PO to ODM 共用同一個匯入區，在分頁上方切換。依《PO Raised Amount》作業說明重做主檔的計算：
+
+- 資料：Customer Order Details（PLS → Report → Common Reports → Customer order details；Excel／CSV／TXT）。匯入 Raised Amount 主檔時，讀 `raw data` 當明細，並讀 `by NS`、`by PO-Type`、`Flow chart` 工作表的各月數字當歷史；明細完整涵蓋的月份改用明細重算（有差異會列在資料檢查）。檔名有期間（例：`112326-112926`）時，報告期間多一個「匯入檔的期間」選項，預設選最新一份。
+- NS 清單：只算清單內的 Customer Code（預設主檔 NS Codes 的 12 個），其他列排除並列在資料檢查。
+- PO Type：依 Subject 判斷，規則同主檔 raw data Z 欄的 IFS（先比「等於」HUB DR、HUB Active，再依序比「包含」forecast、lt、BML…），可在「分類規則」新增、刪除、修改、排序；對不到的列列在資料檢查。
+- 比較：去年月平均＝去年各月平均；今年月平均＝今年累計 ÷ 已過月數。選「月」時，各 NS、各 PO Type 高於去年月平均標紅，並列出金額最高的專案、Subject、訂單（by PO-Type 的 Remark）；週只看金額，不比較。
+- Q_Project：最近一個已結束的季（或報告期間選的季）；專用料（料號只屬一個專案）＋共用料（屬多個專案，每個專案都計入）合計取前 6 名；各 NS 為專用料金額，標出每個專案最高的 NS。專案依 AAP Critical Report（沒有匯入時用明細本身的 Project 欄）。
+- 以 2026/11 主檔驗算：11 月各 NS 金額、各 PO Type 金額、Difference Rate 與 Remark 都與主檔一致；2025 年各 NS 月平均與主檔 by NS 相同。
+- 匯出 Excel：by NS、NS vs LY avg、by PO-Type、Orders、Q_Project、資料檢查，以及加上 PO Type、Project 的 raw data。
+
 ## 訂單檔格式
 
 欄位：訂單號、料號、供應商、數量、下單日、承諾交期、實際到貨日（未到貨留空）、目的國（選填）。以「產生訂單範本」取得樣板；英文欄名（PO Number、Part No.…）也可以。

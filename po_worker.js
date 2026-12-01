@@ -87,6 +87,7 @@ self.onmessage = async (ev) => {
     else if (cmd === "remove") { await removeImport(args.id); result = state(); }
     else if (cmd === "clear") { await clearAll(); result = state(); }
     else if (cmd === "compute") result = compute(args);
+    else if (cmd === "raised") result = computeRaised(args);
     else if (cmd === "export") result = exportXlsx(args);
     else throw new Error("unknown command " + cmd);
     self.postMessage({ id, ok: true, result }, result && result.buf ? [result.buf] : []);
@@ -178,7 +179,7 @@ function sheetRows(wb, name) {
   return XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null, blankrows: false });
 }
 function findHeader(rows, need) {
-  for (let i = 0; i < Math.min(rows.length, 30); i++) {
+  for (let i = 0; i < Math.min(rows.length, 80); i++) {
     const keys = new Set((rows[i] || []).map(norm));
     if (need.every((k) => keys.has(k))) return i;
   }
@@ -196,22 +197,41 @@ const KINDS = [
   { kind: "crit", need: CRIT_NEED, prefer: [/critical/i] },
 ];
 /* 文字檔交給 tabular.js；Excel 先用每張工作表的前 30 列找表頭（名稱像 Supplier PO、Critical 的工作表優先），找到才讀整張 */
+/* 辨識失敗時記下最接近的類型與缺的欄位，畫面上告訴使用者差在哪裡 */
+function closest(rows, sheet, best) {
+  for (let i = 0; i < Math.min(rows.length, 80); i++) {
+    const keys = new Set((rows[i] || []).map(norm));
+    for (const K of KINDS) {
+      const hit = K.need.filter((k) => keys.has(k)).length;
+      if (hit >= 2 && (!best.k || hit > best.hit)) Object.assign(best, { k: K.kind, hit, sheet, missing: K.need.filter((k) => !keys.has(k)) });
+    }
+  }
+}
+function unknown(best) { const e = new Error("unknown"); e.best = best && best.k ? best : null; return e; }
+function isEncrypted(u8) {
+  if (!(u8[0] === 0xd0 && u8[1] === 0xcf && u8[2] === 0x11 && u8[3] === 0xe0)) return false;
+  try { const c = XLSX.CFB.read(u8, { type: "array" }); return c.FullPaths.some((p) => /EncryptedPackage|DRMEncrypted/i.test(p)); } catch (e) { return false; }
+}
 function detect(buf, name) {
   const u8 = new Uint8Array(buf);
+  const best = {};
   if (TAB.isText(u8)) {
     const t = TAB.readText(u8);
     for (const K of KINDS) {
       const hr = findHeader(t.rows, K.need);
       if (hr >= 0) return { kind: K.kind, rows: t.rows, hr, sheet: "", fmt: `${t.encoding}／${TAB.DELIM_NAME[t.delim] || t.delim}` };
     }
-    throw new Error("unknown");
+    closest(t.rows, "", best);
+    throw unknown(best);
   }
+  if (isEncrypted(u8)) throw new Error("encrypted");
   let probe;
-  try { probe = XLSX.read(u8, { type: "array", bookSheets: true }); } catch (e) { throw new Error("unknown"); }
+  try { probe = XLSX.read(u8, { type: "array", bookSheets: true }); }
+  catch (e) { throw new Error(/password|encrypt|protect/i.test(e.message) ? "encrypted" : "unknown"); }
   const names = probe.SheetNames;
   const pref = names.filter((n) => KINDS.some((K) => K.prefer.some((re) => re.test(n))));
   for (const n of [...pref, ...names.filter((n) => !pref.includes(n))]) {
-    const head = XLSX.read(u8, { type: "array", sheets: [n], sheetRows: 30, dense: true });
+    const head = XLSX.read(u8, { type: "array", sheets: [n], sheetRows: 80, dense: true });
     if (!head.Sheets[n]) continue;
     const hrows = sheetRows(head, n);
     for (const K of KINDS) {
@@ -220,8 +240,9 @@ function detect(buf, name) {
       const wb = XLSX.read(u8, { type: "array", sheets: [n], dense: true });
       return { kind: K.kind, rows: sheetRows(wb, n), hr, sheet: n, fmt: "Excel", names, u8 };
     }
+    closest(hrows, n, best);
   }
-  throw new Error("unknown");
+  throw unknown(best);
 }
 
 // ------------------------------------------------------------ 解析
@@ -306,7 +327,8 @@ function parseCust(r) {
     const n = seen.get(k) || 0; seen.set(k, n + 1); if (n) k += "#" + n;
     rows.push({ k, ns, nsName: str(g(row, "customername")), order, day, type: str(g(row, "ordertype")),
                 part, desc: str(g(row, "partdescription")), item: str(g(row, "itemtype")), qty: num(g(row, "orderqty")),
-                amt: num(g(row, "linetotal")), status: str(g(row, "orderstatus")), subject: str(g(row, "subject")), src: str(g(row, "sourcing")) });
+                amt: num(g(row, "linetotal")), status: str(g(row, "orderstatus")), subject: str(g(row, "subject")), src: str(g(row, "sourcing")),
+                sys: str(g(row, "sourcesystems")), price: num(g(row, "unitprice")), proj0: str(g(row, "project")) });
   }
   if (!rows.length) throw new Error("empty");
   return { rows, dmin: isFinite(dmin) ? dmin : null, dmax: isFinite(dmax) ? dmax : null };
@@ -330,7 +352,12 @@ async function doImport(files) {
       const dupe = IMP.find((x) => x.hash === hash);
       if (dupe) { res.status = "dup"; res.kind = dupe.kind; res.of = dupe.name; res.at = dupe.at; continue; }
       let r;
-      try { r = detect(f.buf, f.name); } catch (e) { res.status = "unknown"; continue; }
+      try { r = detect(f.buf, f.name); }
+      catch (e) {
+        if (e.message === "encrypted") res.status = "encrypted";
+        else { res.status = "unknown"; if (e.best) res.best = { kind: e.best.k, sheet: e.best.sheet, missing: e.best.missing }; }
+        continue;
+      }
       res.kind = r.kind;
       const rec = { kind: r.kind, name: f.name, size: f.size || f.buf.byteLength, hash, at: Date.now(), fmt: r.fmt, sheet: r.sheet };
       if (r.kind === "po") {
@@ -346,6 +373,8 @@ async function doImport(files) {
         let add = 0, upd = 0, eq = 0;
         for (const x of p.rows) { const o = cur.get(x.k); if (!o) add++; else if (o.amt === x.amt && o.qty === x.qty && o.status === x.status) eq++; else upd++; }
         Object.assign(rec, { rows: p.rows, n: p.rows.length, dmin: p.dmin, dmax: p.dmax, stats: { add, upd, eq } });
+        if (r.names) { try { rec.hist = parseRaisedHistory(r.u8, r.names); } catch (e) { log(`Raised Amount 主檔歷史讀取失敗：${e.message}`); } }
+        rec.range = rec.hist ? null : rangeFromName(f.name);
       } else {
         const p = parseCrit(r);
         Object.assign(rec, { rows: p.rows, n: p.rows.length, stats: { parts: p.rows.length } });
@@ -360,6 +389,7 @@ async function doImport(files) {
       }
       rebuild();
       res.status = "ok"; res.stats = rec.stats; res.n = rec.n; res.sheet = rec.sheet; res.fmt = rec.fmt;
+      if (rec.hist) res.hist = rec.hist.sheets.join("、");
     } catch (e) {
       res.status = "error"; res.msg = e.message === "empty" ? "" : e.message;
       if (e.message === "empty") res.status = "empty";
@@ -393,7 +423,9 @@ function rebuild() {
     for (const imp of cust) for (const r of imp.rows) { total++; byKey.set(r.k, r); }
     const rows = [...byKey.values()];
     const days = rows.map((r) => r.day).filter((d) => d != null);
-    S.cust = { rows, byKey, dup: total - rows.length, n: cust.length, from: days.length ? iso(Math.min(...days)) : "", to: days.length ? iso(Math.max(...days)) : "" };
+    const h = [...cust].sort((a, b) => a.at - b.at).reverse().find((x) => x.hist);
+    S.cust = { rows, byKey, dup: total - rows.length, n: cust.length, from: days.length ? iso(Math.min(...days)) : "", to: days.length ? iso(Math.max(...days)) : "",
+               hist: h ? h.hist : null, histName: h ? h.name : "", ranges: cust.filter((x) => !x.hist).map((x) => (x.range ? [x.range[0], x.range[1], x.name] : x.dmin != null && x.dmax != null ? [x.dmin, x.dmax, x.name] : null)).filter(Boolean) };
   } else S.cust = null;
 }
 
@@ -401,7 +433,7 @@ function rebuild() {
 function state() {
   const list = IMP.slice().sort((a, b) => a.at - b.at).map((x) => ({
     id: x.id, kind: x.kind, name: x.name, at: x.at, n: x.n, sheet: x.sheet, fmt: x.fmt, stats: x.stats,
-    from: x.dmin != null ? iso(x.dmin) : "", to: x.dmax != null ? iso(x.dmax) : "", graph: x.graph ? x.graph.sheet : "",
+    from: x.dmin != null ? iso(x.dmin) : "", to: x.dmax != null ? iso(x.dmax) : "", graph: x.graph ? x.graph.sheet : "", hist: x.hist ? x.hist.sheets.join("、") : "",
   }));
   return {
     imports: list, stored: STORE_OK,
@@ -605,34 +637,12 @@ function compute({ period, rules }) {
     checks.push({ level: badW.length ? "warn" : bad.length ? "info" : "ok", key: bad.length ? "chk_graph_diff" : "chk_graph_ok", args: [G.sheet.trim(), cmp.length, bad.length] });
   }
 
-  // Customer Order Details
-  let cust = null;
-  if (S.cust) {
-    const C = S.cust.rows;
-    const g = (keyFn, extra) => {
-      const m = new Map();
-      for (const r of C) { const k = keyFn(r); const o = m.get(k) || { key: k, amt: 0, lines: 0, orders: new Set(), qty: 0 }; o.amt += r.amt; o.lines++; o.qty += r.qty; o.orders.add(r.order); if (extra) extra(o, r); m.set(k, o); }
-      return [...m.values()].sort((a, b) => b.amt - a.amt || b.lines - a.lines).map((o) => Object.assign(o, { orders: o.orders.size }));
-    };
-    const total = C.reduce((s, r) => s + r.amt, 0);
-    cust = {
-      from: S.cust.from, to: S.cust.to, total, lines: C.length, orders: new Set(C.map((r) => r.order)).size,
-      foc: C.filter((r) => /foc/i.test(r.type)).length,
-      ns: g((r) => r.ns, (o, r) => { o.name = o.name || r.nsName; }),
-      subject: g((r) => r.subject || "(blank)"),
-      type: g((r) => r.type || "(blank)"),
-      item: g((r) => r.item || "(blank)").slice(0, 10),
-      parts: g((r) => r.part, (o, r) => { o.desc = o.desc || r.desc; o.proj = crit ? projOf(r.part) : null; }).slice(0, 15),
-      proj: crit ? g((r) => projOf(r.part) || "").slice(0, 10) : null,
-    };
-  }
-
   return {
     from: iso(dmin), to: iso(dmax), rows: rows.length, graph, cols: COLS,
     period: { key: sel.key, label: sel.label, group: sel.group, partial: !!sel.partial, from: iso(pf), to: iso(pt), days: len, v: pv, prev, prevLabel },
     periods: P,
     kpi: { mtd: mtd.tot, mtdLabel: `${cy} ${MON[cm - 1]}`, lyAvgM: ly != null ? ly / 12 : null, ly: cy - 1, ytd, lyYtd },
-    sup, proj, sub, parts: partsG.slice(0, 15), qp, checks, cmp, cust,
+    sup, proj, sub, parts: partsG.slice(0, 15), qp, checks, cmp,
     hasCrit: !!crit, critName: S.crit ? S.crit.name : "",
   };
 }
@@ -640,7 +650,8 @@ const fmt0 = (v) => (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US",
 const pct1 = (v) => (v * 100).toFixed(1) + "%";
 
 // ------------------------------------------------------------ 匯出 Excel
-function exportXlsx({ sheets, name, detail }) {
+function exportXlsx({ sheets, name, detail, kind }) {
+  const args_detailKind = kind || "po";
   const wb = XLSX.utils.book_new();
   for (const s of sheets) {
     const ws = XLSX.utils.aoa_to_sheet(s.rows);
@@ -649,7 +660,16 @@ function exportXlsx({ sheets, name, detail }) {
     if (s.numCols) for (let r = 1; r < s.rows.length; r++) for (const c of s.numCols) { const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell && typeof cell.v === "number") cell.z = "$#,##0.00"; }
     XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
   }
-  if (detail && S.po) {
+  if (detail && args_detailKind === "raised") {
+    const aoa = raisedDetail();
+    if (aoa) {
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      for (let r = 1; r < aoa.length; r++) { const cell = ws[XLSX.utils.encode_cell({ r, c: 9 })]; if (cell) cell.z = "$#,##0.00"; }
+      ws["!cols"] = aoa[0].map((h) => ({ wch: Math.max(12, h.length + 2) }));
+      ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) };
+      XLSX.utils.book_append_sheet(wb, ws, detail.slice(0, 31));
+    }
+  } else if (detail && S.po) {
     const crit = S.crit && S.crit.map;
     const head = ["POOrderDate", "PONbr", "LineItem", "PartNo", "SupplierName", "SubType", "Warehouse", "POStatus", "Category", "Central", "Part Rank", "Topmost PN", "Project", "Total PO Cost"];
     const aoa = [head];
@@ -667,4 +687,278 @@ function exportXlsx({ sheets, name, detail }) {
   }
   const out = XLSX.write(wb, { type: "array", bookType: "xlsx", compression: true });
   return { buf: out.buffer || out, name };
+}
+
+// ------------------------------------------------------------ PO Raised Amount（NS 向 HUB 下單；來源 PLS CustomerOrderDetails）
+/* 依《PO Raised Amount》作業說明：
+ *  - 只留 NS 清單內的 Customer Code（非 NS 的列刪除）
+ *  - PO Type 由 Subject 判斷（原檔 Z 欄 IFS：先比「等於」HUB DR／HUB Active，再依序比「包含」關鍵字；不分大小寫）
+ *  - Project：料號在 AAP Critical Report 的 Project（沒有匯入 Critical Report 時用明細本身的 Project 欄）
+ *  - 月：各 NS、各 PO Type 與去年月平均比較，高於平均標紅，並找出原因（最高的專案、Subject、訂單）；週只看金額，不比較
+ *  - 歷史月份：匯入 Raised Amount 主檔時，讀 by NS、by PO-Type、Flow chart 工作表的各月數字；明細有完整涵蓋的月份改用明細重算
+ *  - Q_Project：最近一個已結束的季（或報告期間選的季），專用料（只屬一個專案）＋共用料（屬多個專案，每個專案都計入），取合計前 6 名 */
+const DEFAULT_RAISED = {
+  ns: ["ABD", "ACA", "ACS", "AFE", "AIL", "AIN", "AJC", "AKC", "APHI", "ATH", "AVN", "ASSB"],
+  potype: [
+    { m: "eq", text: "HUB DR", type: "DR/BML Central" }, { m: "eq", text: "HUB Active", type: "Central" },
+    { m: "has", text: "forecast", type: "FCST" }, { m: "has", text: "lt", type: "LTB" }, { m: "has", text: "BML", type: "BML" },
+    { m: "has", text: "AML", type: "AML" }, { m: "has", text: "PPB1", type: "PPB1" }, { m: "has", text: "ppb2", type: "PPB2" },
+    { m: "has", text: "rppc", type: "Pro-monthly" }, { m: "has", text: "NPI", type: "NPI" }, { m: "has", text: "quality", type: "Quality Support" },
+    { m: "has", text: "normal", type: "non-FCST" }, { m: "has", text: "cte", type: "CTE" }, { m: "has", text: "tng", type: "CTE" },
+    { m: "has", text: "special support", type: "Special Support" }, { m: "has", text: "ss", type: "Special Support" },
+    { m: "has", text: "hub hoc", type: "Special Support" }, { m: "has", text: "hub foc", type: "Special Support" },
+    { m: "has", text: "foc f/g", type: "FOC" }, { m: "has", text: "sepcial", type: "Special Support" }, { m: "has", text: "speical", type: "Special Support" },
+    { m: "has", text: "ARH", type: "BML" }, { m: "has", text: "SKF", type: "AML" },
+  ],
+};
+let RZ = null, RZ_KEY = null;
+function setRaisedRules(r) {
+  const R = r && r.potype ? r : DEFAULT_RAISED;
+  const key = JSON.stringify(R);
+  if (key === RZ_KEY) return;
+  RZ_KEY = key;
+  RZ = { ns: listOf(R.ns).map((x) => x.toUpperCase()), potype: R.potype.filter((x) => str(x.text) && str(x.type)).map((x) => ({ m: x.m === "eq" ? "eq" : "has", t: str(x.text).toLowerCase(), type: str(x.type) })) };
+}
+function poTypeOf(subject) {
+  const s = str(subject).toLowerCase();
+  if (!s) return "";
+  for (const r of RZ.potype) if (r.m === "eq" ? s === r.t : s.includes(r.t)) return r.type;
+  return "";
+}
+const MON3 = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const mkey = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
+/* Raised Amount 主檔的歷史月份：by NS（列＝「May,2025」、欄＝NS）、by PO-Type（欄＝月份日期、列＝PO Type）、Flow chart（欄＝「Jan21」） */
+function parseRaisedHistory(u8, names) {
+  const H = { ns: {}, type: {}, sheets: [] };
+  const read = (n) => sheetRows(XLSX.read(u8, { type: "array", sheets: [n], dense: true }), n);
+  const nsName = names.find((n) => /^by\s*NS$/i.test(n.trim()));
+  // 工作表的範圍不一定從 A 欄開始（SheetJS 從第一個有資料的欄算起），所以表頭列與月份欄都用內容找
+  const isCode = (v) => { const k = str(v).toUpperCase(); return k !== "TOTAL" && /^[A-Z]{2,5}$/.test(k); };
+  const monthOf = (r) => { for (const v of (r || []).slice(0, 4)) { const m = str(v).match(/^([A-Za-z]{3})[a-z]*\s*,\s*(\d{4})$/); if (m && MON3[m[1].toLowerCase()]) return m; } return null; };
+  if (nsName) {
+    const rows = read(nsName);
+    const hi = rows.findIndex((r) => r && r.filter(isCode).length >= 3);
+    const hdr = rows[hi] || [];
+    const cols = []; hdr.forEach((h, i) => { if (isCode(h)) cols.push([str(h).toUpperCase(), i]); });
+    for (const r of rows.slice(hi + 1)) {
+      const m = monthOf(r);
+      if (!m) continue;
+      const k = mkey(+m[2], MON3[m[1].toLowerCase()]); const o = {};
+      let any = false; for (const [ns, i] of cols) if (typeof r[i] === "number") { o[ns] = r[i]; any = true; }
+      if (any) H.ns[k] = o;
+    }
+    H.sheets.push(nsName.trim());
+  }
+  const put = (k, type, v) => { (H.type[k] = H.type[k] || {}); if (!(type in H.type[k])) H.type[k][type] = v; };
+  const tName = names.find((n) => /^by\s*PO-?\s*Type$/i.test(n.trim()));
+  if (tName) {
+    const rows = read(tName), hdr = rows[0] || [];
+    const li = Math.max(0, hdr.findIndex((v) => /^po\s*-?\s*type$/i.test(str(v))));
+    const seen = new Set();
+    hdr.forEach((h, i) => {
+      let k = null;
+      if (typeof h === "number" && h > 20000) { const d = XLSX.SSF.parse_date_code(h); if (d && d.d === 1) k = mkey(d.y, d.m); }
+      if (!k || seen.has(k)) return;
+      const vals = rows.slice(1).filter((r) => r && str(r[li]) && !/^total$/i.test(str(r[li])) && typeof r[i] === "number");
+      if (!vals.length) return;
+      seen.add(k);
+      for (const r of vals) put(k, str(r[li]), r[i]);
+    });
+    H.sheets.push(tName.trim());
+  }
+  const fName = names.find((n) => /^flow\s*chart$/i.test(n.trim()));
+  if (fName) {
+    const rows = read(fName), hdr = rows[0] || [];
+    const li = Math.max(0, hdr.findIndex((v) => /^po\s*-?\s*type$/i.test(str(v))));
+    hdr.forEach((h, i) => {
+      const m = str(h).match(/^([A-Za-z]{3})(\d{2})$/); if (!m || !MON3[m[1].toLowerCase()]) return;
+      const k = mkey(2000 + +m[2], MON3[m[1].toLowerCase()]);
+      for (const r of rows.slice(1)) if (r && str(r[li]) && !/^total$/i.test(str(r[li])) && typeof r[i] === "number") put(k, str(r[li]), r[i]);
+    });
+    H.sheets.push(fName.trim());
+  }
+  return Object.keys(H.ns).length || Object.keys(H.type).length ? H : null;
+}
+// 檔名裡的期間（例：CustomerOrderDetailsReport - 112326-112926 → 2026-11-23 至 2026-11-29）
+function rangeFromName(name) {
+  const m = String(name).match(/(\d{2})(\d{2})(\d{2})\s*-\s*(\d{2})(\d{2})(\d{2})/);
+  if (!m) return null;
+  const a = dayNo(2000 + +m[3], +m[1], +m[2]), b = dayNo(2000 + +m[6], +m[4], +m[5]);
+  return a <= b && +m[1] <= 12 && +m[4] <= 12 ? [a, b] : null;
+}
+
+function computeRaised({ period, rules }) {
+  if (!S.cust) throw new Error("請先匯入 Customer Order Details");
+  setRaisedRules(rules && rules.raised);
+  const NS = RZ.ns, nsSet = new Set(NS);
+  const crit = S.crit && S.crit.map;
+  const projOf = (r) => (crit ? ((crit.get(r.part) || {}).proj || "") : r.proj0 || "");
+  const allRows = S.cust.rows;
+  const excl = {}; let exclAmt = 0, noDate = 0;
+  const rows = [];
+  for (const r of allRows) {
+    const ns = r.ns.toUpperCase();
+    if (!nsSet.has(ns)) { excl[r.ns] = (excl[r.ns] || 0) + 1; exclAmt += r.amt; continue; }
+    if (r.day == null) { noDate++; continue; }
+    rows.push({ r, ns, day: r.day, amt: r.amt, type: poTypeOf(r.subject) });
+  }
+  if (!rows.length) throw new Error("Customer Order Details 沒有 NS 清單內、有 Order Date 的列");
+  let dmin = Infinity, dmax = -Infinity;
+  for (const x of rows) { if (x.day < dmin) dmin = x.day; if (x.day > dmax) dmax = x.day; }
+  const [cy, cm] = ofDay(dmax);
+  const H = S.cust.hist;
+  const CANON = new Map(RZ.potype.map((x) => [x.type.toLowerCase(), x.type]));
+  const canon = (k) => CANON.get(String(k).toLowerCase()) || k;
+  const canonObj = (o) => { const r = {}; for (const [k, v] of Object.entries(o || {})) { const c = canon(k); r[c] = (r[c] || 0) + v; } return r; };
+
+  // 各月：明細涵蓋整個月（第一筆明細在月初 3 天內或更早）用明細，否則用主檔歷史
+  const lineMonth = {};
+  for (const x of rows) {
+    const [y, m] = ofDay(x.day), k = mkey(y, m);
+    const o = lineMonth[k] || (lineMonth[k] = { tot: 0, ns: {}, type: {} });
+    o.tot += x.amt; o.ns[x.ns] = (o.ns[x.ns] || 0) + x.amt; const t = x.type || "(blank)"; o.type[t] = (o.type[t] || 0) + x.amt;
+  }
+  const [fy, fm] = ofDay(dmin); const firstFull = dmin - dayNo(fy, fm, 1) <= 2 ? mkey(fy, fm) : mkey(fm === 12 ? fy + 1 : fy, fm === 12 ? 1 : fm + 1);
+  const keys = new Set([...Object.keys(lineMonth), ...(H ? Object.keys(H.ns) : []), ...(H ? Object.keys(H.type) : [])]);
+  const months = [...keys].filter((k) => k <= mkey(cy, cm)).sort().map((k) => {
+    const L = lineMonth[k];
+    if (L && k >= firstFull) return { key: k, src: "lines", tot: L.tot, ns: L.ns, type: L.type };
+    if (H && (H.ns[k] || H.type[k])) {
+      const ns = H.ns[k] || {}, type = canonObj(H.type[k]);
+      const tot = Object.keys(ns).length ? NS.reduce((s, n) => s + (ns[n] || 0), 0) : Object.values(type).reduce((s, v) => s + v, 0);
+      return { key: k, src: "hist", tot, ns, type, hasNs: !!H.ns[k], hasType: !!H.type[k] };
+    }
+    return L ? { key: k, src: "partial", tot: L.tot, ns: L.ns, type: L.type } : null;
+  }).filter(Boolean);
+  const mLabel = (k) => `${k.slice(0, 4)} ${MON[+k.slice(5) - 1]}`;
+  for (const m of months) m.label = mLabel(m.key);
+
+  // 年：合計與月平均（去年＝全年 ÷ 有資料的月數；今年＝累計 ÷ 已過月數）
+  const yearsSet = [...new Set(months.map((m) => +m.key.slice(0, 4)))].sort();
+  const years = yearsSet.map((y) => {
+    const ms = months.filter((m) => +m.key.slice(0, 4) === y);
+    const n = y === cy ? cm : ms.length;
+    const ns = {}, type = {};
+    for (const m of ms) { for (const [k, v] of Object.entries(m.ns)) ns[k] = (ns[k] || 0) + v; for (const [k, v] of Object.entries(m.type)) type[k] = (type[k] || 0) + v; }
+    const tot = ms.reduce((s, m) => s + m.tot, 0);
+    const avg = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v / n]));
+    return { y, n, months: ms.length, tot, avg: tot / n, ns, type, nsAvg: avg(ns), typeAvg: avg(type) };
+  });
+  const LY = years.find((y) => y.y === cy - 1) || null, CY = years.find((y) => y.y === cy) || null;
+
+  // 期間選單：每次匯入的期間（檔名有日期就用檔名）、週、月、季、年
+  const P = periods(dmax, dmin);
+  const impRanges = (S.cust.ranges || []).filter((x) => x[1] >= dmin).map(([a, b, name]) => ({ key: `${a}:${b}`, label: `${md(a)}-${md(b)}`, group: "import", file: name }));
+  const seenK = new Set(); P.list = [...impRanges, ...P.list].filter((p) => (seenK.has(p.key) ? false : seenK.add(p.key)));
+  if (impRanges.length) P.def = impRanges.sort((a, b) => +b.key.split(":")[1] - +a.key.split(":")[1])[0].key;
+  const sel = P.list.find((p) => p.key === period) || P.list.find((p) => p.key === P.def);
+  const [pf, pt] = sel.key.split(":").map(Number);
+  const inP = rows.filter((x) => x.day >= pf && x.day <= pt);
+  const isMonth = sel.group === "month";
+  const selMonthKey = isMonth ? mkey(...ofDay(pf).slice(0, 2)) : null;
+  const sumBy = (list, f) => { const o = {}; for (const x of list) { const k = f(x); o[k] = (o[k] || 0) + x.amt; } return o; };
+  const pTot = inP.reduce((s, x) => s + x.amt, 0);
+  const pNs = sumBy(inP, (x) => x.ns), pType = sumBy(inP, (x) => x.type || "(blank)");
+  let prevKey = null, prevLabel = "";
+  if (sel.group === "week" || sel.group === "import") { const len = pt - pf + 1; prevKey = [pf - len, pf - 1]; prevLabel = `${md(pf - len)}-${md(pf - 1)}`; }
+  else if (isMonth) { const [y, m] = ofDay(pf); const a = dayNo(y, m - 1, 1); prevKey = [a, dayNo(y, m, 1) - 1]; prevLabel = mLabel(mkey(...ofDay(a).slice(0, 2))); }
+  const prev = prevKey ? (() => { if (isMonth) { const m = months.find((x) => x.key === mkey(...ofDay(prevKey[0]).slice(0, 2))); return m ? m.tot : null; } return prevKey[1] >= dmin ? rows.filter((x) => x.day >= prevKey[0] && x.day <= prevKey[1]).reduce((s, x) => s + x.amt, 0) : null; })() : null;
+
+  // 原因：每個 NS、每個 PO Type 在期間內金額最高的專案、Subject、訂單
+  const top = (list, f) => { const o = sumBy(list, f); let best = null; for (const [k, v] of Object.entries(o)) if (k && (!best || v > best[1])) best = [k, v]; return best; };
+  const nsRows = NS.map((n) => {
+    const l = inP.filter((x) => x.ns === n), amt = l.reduce((s, x) => s + x.amt, 0);
+    const avg = LY ? LY.nsAvg[n] || 0 : null;
+    const tp = top(l, (x) => projOf(x.r)), ts = top(l, (x) => x.r.subject), to = top(l, (x) => x.r.order);
+    return { ns: n, amt, lines: l.length, lyAvg: avg, diff: avg != null ? amt - avg : null, rate: avg ? amt / avg - 1 : null, high: isMonth && avg != null && amt > avg,
+             topProj: tp, topSubj: ts, topOrder: to };
+  });
+  const typeNames = [...new Set([...RZ.potype.map((x) => x.type), ...Object.keys(pType).filter((k) => k !== "(blank)")])];
+  if (pType["(blank)"]) typeNames.push("(blank)");
+  const typeRows = typeNames.map((t) => {
+    const l = inP.filter((x) => (x.type || "(blank)") === t), amt = l.reduce((s, x) => s + x.amt, 0);
+    const avg = LY ? LY.typeAvg[t] || 0 : null, cyAvg = CY ? CY.typeAvg[t] || 0 : null;
+    const ts = top(l, (x) => x.r.subject);
+    return { type: t, amt, lines: l.length, lyAvg: avg, cyAvg, rate: avg ? amt / avg - 1 : null, high: isMonth && avg != null && amt > avg, topSubj: ts };
+  }).filter((x) => x.amt || x.lyAvg);
+
+  // 期間內的訂單、料號、Subject
+  const grp = (list, f, extra) => {
+    const m = new Map();
+    for (const x of list) { const k = f(x); const o = m.get(k) || { key: k, amt: 0, lines: 0, qty: 0 }; o.amt += x.amt; o.lines++; o.qty += x.r.qty; if (extra) extra(o, x); m.set(k, o); }
+    return [...m.values()].sort((a, b) => b.amt - a.amt);
+  };
+  const orders = grp(inP, (x) => x.r.order, (o, x) => { o.ns = x.ns; o.day = o.day == null ? x.day : Math.min(o.day, x.day); o.subject = o.subject || x.r.subject; o.type = o.type || x.type; }).slice(0, 20).map((o) => Object.assign(o, { date: iso(o.day) }));
+  const parts = grp(inP, (x) => x.r.part, (o, x) => { o.desc = o.desc || x.r.desc; o.proj = projOf(x.r); }).slice(0, 15);
+  const subjects = grp(inP, (x) => x.r.subject || "(blank)", (o, x) => { o.type = o.type || x.type; }).slice(0, 15);
+
+  // 本月的週（週一到週日，切在月底）
+  const weeks = [];
+  { const first = dayNo(cy, cm, 1); let s = first, e = s + (6 - dow(s)); if (dow(s) >= 5) e += 7;
+    while (s <= dmax) { const to = Math.min(e, dmax, dayNo(cy, cm + 1, 1) - 1); const l = rows.filter((x) => x.day >= s && x.day <= to);
+      weeks.push({ label: s === to ? md(s) : `${md(s)}-${md(to)}`, from: iso(s), to: iso(to), tot: l.reduce((a, x) => a + x.amt, 0), ns: sumBy(l, (x) => x.ns), type: sumBy(l, (x) => x.type || "(blank)") });
+      s = to + 1; e = s + 6; } }
+
+  // Q_Project
+  let qp = null;
+  {
+    let qy, qq, a, b, picked = false;
+    if (sel.group === "quarter") { [qy] = ofDay(pf); qq = Math.ceil(ofDay(pf)[1] / 3); a = pf; b = pt; picked = true; }
+    else { const q = Math.ceil(cm / 3) - 1; qy = q === 0 ? cy - 1 : cy; qq = q === 0 ? 4 : q; a = dayNo(qy, qq * 3 - 2, 1); b = dayNo(qy, qq * 3 + 1, 1) - 1; }
+    const l = rows.filter((x) => x.day >= a && x.day <= b);
+    if (l.length) {
+      const P2 = new Map();
+      let none = 0;
+      for (const x of l) {
+        const pr = projOf(x.r);
+        const toks = pr ? pr.split(/\s*;\s*/).filter(Boolean) : [];
+        if (!toks.length) { none += x.amt; continue; }
+        for (const tk of toks) {
+          const o = P2.get(tk) || { proj: tk, ded: 0, com: 0, byNs: {} };
+          if (toks.length === 1) { o.ded += x.amt; o.byNs[x.ns] = (o.byNs[x.ns] || 0) + x.amt; } else o.com += x.amt;
+          P2.set(tk, o);
+        }
+      }
+      const list = [...P2.values()].map((o) => Object.assign(o, { tot: o.ded + o.com })).sort((x, y) => y.tot - x.tot);
+      const tot = l.reduce((s, x) => s + x.amt, 0);
+      const top6 = list.slice(0, 6).map((o) => { let mx = null; for (const n of NS) if (o.byNs[n] && (!mx || o.byNs[n] > mx[1])) mx = [n, o.byNs[n]]; return Object.assign(o, { maxNs: mx }); });
+      qp = { label: `${qy} Q${qq}`, from: iso(a), to: iso(b), picked, total: tot, top: top6, nProj: list.length, none, src: crit ? "crit" : "file" };
+    }
+  }
+
+  // 檢查
+  const checks = [];
+  checks.push({ level: "info", key: "rz_lines", args: [S.cust.n, rows.length.toLocaleString(), iso(dmin), iso(dmax)] });
+  const ex = Object.entries(excl);
+  if (ex.length) checks.push({ level: "info", key: "rz_excl", args: [ex.map(([k, v]) => `${k}（${v}）`).join("、"), fmt0(exclAmt)] });
+  if (noDate) checks.push({ level: "warn", key: "rz_nodate", args: [noDate] });
+  const blank = rows.filter((x) => !x.type);
+  if (blank.length) checks.push({ level: "warn", key: "rz_blank", args: [blank.length, fmt0(blank.reduce((s, x) => s + x.amt, 0)), [...new Set(blank.map((x) => x.r.subject || "(blank)"))].slice(0, 5).join("、")] });
+  if (H) checks.push({ level: "info", key: "rz_hist", args: [S.cust.histName, H.sheets.join("、"), months.filter((m) => m.src === "hist").length, firstFull] });
+  else checks.push({ level: "warn", key: "rz_nohist", args: [] });
+  checks.push({ level: LY ? (LY.months < 12 ? "warn" : "info") : "warn", key: LY ? "rz_base" : "rz_nobase", args: [cy - 1, LY ? LY.months : 0, LY ? fmt0(LY.avg) : ""] });
+  if (H) {
+    const diffs = Object.keys(lineMonth).filter((k) => k >= firstFull && H.ns[k]).map((k) => [k, lineMonth[k].tot - NS.reduce((s, n) => s + (H.ns[k][n] || 0), 0)]).filter(([, d]) => Math.abs(d) >= 1);
+    if (diffs.length) checks.push({ level: "info", key: "rz_histdiff", args: [diffs.map(([k, d]) => `${mLabel(k)}（${d > 0 ? "+" : "−"}${fmt0(Math.abs(d)).slice(1)}）`).join("、")] });
+  }
+  if (!crit) checks.push({ level: "info", key: "rz_nocrit", args: [] });
+
+  return {
+    from: iso(dmin), to: iso(dmax), NS, months, years, ly: cy - 1, cy, LY: LY && { avg: LY.avg, nsAvg: LY.nsAvg, typeAvg: LY.typeAvg, months: LY.months, tot: LY.tot },
+    CY: CY && { avg: CY.avg, nsAvg: CY.nsAvg, n: CY.n, tot: CY.tot }, periods: P,
+    period: { key: sel.key, label: sel.label, group: sel.group, from: iso(pf), to: iso(pt), tot: pTot, ns: pNs, type: pType, lines: inP.length, orders: new Set(inP.map((x) => x.r.order)).size, prev, prevLabel, isMonth, monthKey: selMonthKey, file: sel.file || "" },
+    nsRows, typeRows, orders, parts, subjects, weeks, qp, checks,
+  };
+}
+function raisedDetail() {
+  if (!S.cust) return null;
+  const crit = S.crit && S.crit.map, nsSet = new Set((RZ || {}).ns || DEFAULT_RAISED.ns);
+  if (!RZ) setRaisedRules(null);
+  const head = ["Order Date", "Source Systems", "Customer Code", "Customer Name", "Order Number", "Order Type", "Part Number", "Part Description", "Item Type", "Order Qty", "Unit Price", "Line Total", "Order Status", "Subject", "PO Type", "Project", "NS"];
+  const aoa = [head];
+  for (const r of [...S.cust.rows].sort((a, b) => (a.day || 0) - (b.day || 0) || (a.order < b.order ? -1 : 1))) {
+    const proj = crit ? ((crit.get(r.part) || {}).proj || "") : r.proj0 || "";
+    aoa.push([r.day != null ? iso(r.day) : "", r.sys, r.ns, r.nsName, r.order, r.type, r.part, r.desc, r.item, r.qty, r.price, Math.round(r.amt * 100) / 100, r.status, r.subject, poTypeOf(r.subject), proj, nsSet.has(r.ns.toUpperCase()) ? "Y" : ""]);
+  }
+  return aoa;
 }
