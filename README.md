@@ -14,7 +14,7 @@
 | `web_app.py` | Streamlit 版（需要能跑 Python 的主機），只有中文介面。 |
 | `tabular.js` | 文字檔（CSV／TXT）讀取，給三個 worker 共用：自動判斷編碼（UTF-8／UTF-16／Big5）與分隔符號（逗號、Tab、`|`、分號）。Python 端同樣規則在 `rma_engine.read_table`。 |
 | `inventory.js`、`inv_worker.js` | 庫存報告分頁（見下方）。 |
-| `po_report.js`、`po_worker.js` | 採購報表分頁（見下方）。 |
+| `po_report.js`、`po_worker.js` | 採購報表分頁（見下方）：匯入的資料存在瀏覽器的 IndexedDB，分類規則可在畫面上編輯。 |
 
 ## 安裝（Python 版）
 
@@ -148,13 +148,21 @@ openpyxl、python-pptx 等純 Python 套件放在 `wheels/`，網頁自己載入
 
 ## 採購報表分頁（AAP PO to ODM）
 
-和 RMA 分析無關的獨立分頁，不必等瀏覽器版 Python 啟動。程式在 `po_report.js`（畫面）與 `po_worker.js`（讀檔、計算）。
+和 RMA 分析無關的獨立分頁，不必等瀏覽器版 Python 啟動。程式在 `po_report.js`（畫面、分類規則編輯）與 `po_worker.js`（讀檔、儲存、計算）。
 
-- 檔案：Supplier PO 明細（必填）可放 PAP PO Amount 主檔（讀 `Supplier PO order details` 工作表，找不到就找含 PONbr、PartNo、POOrderDate、Total PO Cost、SupplierName、SubType、POStatus 的工作表）或系統匯出的 Supplier PO Detail Report，可多選；同一 PO＋LineItem＋料號以資料日期較新的檔案為準。AAP Critical Report（選填）提供 Topmost PN 與 Project；Customer Order Details（選填）是 NS 向 HUB 的訂單。
-- 規則與主檔 PO Graph 相同：金額＝Total PO Cost，依 POOrderDate 歸期；階段依主檔「公式」工作表的 IFS（CANCELLED → TnG＋HUBFOC → TnG＋HUBQuality → Special Support＋HUBCTE 算 CTE → TnG 系列算 CTE → FOC → Quality → MP 清單 → After MP 清單 → Special Support 依單價），比對不分大小寫；Central＝COMPAL ELECTRONICS INC.、QUANTA COMPUTER INC.、HUA QIN TELECOM HONG KONG LTD（依供應商名稱），料號 NB.＝MBO、6M.＝LCM，只算 MP 與 After MP；Others＝總額－Central－CTE。以 2026/11/9 的主檔驗算：2024 TTL 的四個 Central 欄與 11/1–11/8 整列都與主檔一致。
+- 匯入：一個選檔框，可多選或拖放，Excel／CSV／TXT 皆可；依欄位自動辨識三種檔案：Supplier PO 明細（HUB 向供應商下的 PO 明細：PAP PO Amount 主檔的 `Supplier PO order details` 工作表，或系統的 Supplier PO Detail Report；必要欄位 PONbr、PartNo、POOrderDate、Total PO Cost、SupplierName、SubType、POStatus）、AAP Critical Report（Part Number、Topmost PN、Project）、Customer Order Details（NS 向 HUB 下的訂單：Customer Code、Order Number、Part Number、Line Total）。
+- 儲存：每次匯入存在這台電腦瀏覽器的 IndexedDB（資料庫 `rma_po_report`，不會上傳），下次開啟自動載入；「已匯入的資料」列出每次匯入（檔名、時間、資料期間、列數、新增／更新／相同筆數），可逐筆刪除或全部清除。
+- 不重複：內容相同的檔案（SHA-256 相同）不會再匯入；PO 明細以 PO＋LineItem＋料號為鍵（沒有 LineItem 欄時用 PO＋料號＋日期＋數量＋金額），Customer Order 以訂單號＋料號為鍵，重複的列只算一次，以資料日期較新（同日期則較晚匯入）的為準；Critical Report 只保留最新一份。
+- 分類規則（畫面上「分類規則」可新增、刪除、修改、調整順序，存在瀏覽器 localStorage；「恢復預設」回到與主檔相同的規則）：
+  - 階段：依序判斷 PO 狀態、PO-Type（多個用、分隔）、倉別、單價（不限／為 0／不是 0），第一條符合的為準，比對不分大小寫。預設即主檔「公式」工作表的 IFS（CANCELLED → TnG＋HUBFOC → TnG＋HUBQuality → Special Support＋HUBCTE 算 CTE → TnG 系列算 CTE → FOC → Quality → MP 清單 → After MP 清單 → Special Support 依單價）。PO Graph 用到的階段名稱是 MP、After MP（Central 只算這兩種）與 CTE，其他名稱計入 Others。
+  - Central 供應商：每行一家，依供應商名稱（預設 COMPAL ELECTRONICS INC.、QUANTA COMPUTER INC.、HUA QIN TELECOM HONG KONG LTD）。
+  - MBO／LCM 料號開頭：預設 NB.／6M.。
+- 計算與主檔 PO Graph 相同：金額＝Total PO Cost，依 POOrderDate 歸期；Others＝總額－Central－CTE。以 2026/11/9 的主檔驗算：2024 TTL 的四個 Central 欄與 11/1–11/8 整列都與主檔一致。
 - 專案：料號在 Critical Report 的 Project；料號本身沒有時用 Topmost PN 的 Project。
-- 週：週一到週日，切在月底；月初若是週六、週日併入下一週（例：11/1–11/8）。報告期間選單另有最近 8 個完整週、各月、各季、各年。
-- 畫面：KPI（期間金額比前一期、本月累計比去年月平均、CTE 與 Central 占比、年累計比去年同期）、資料檢查、PO Graph 重算表、年度／季與月／週三張堆疊圖、期間的供應商／專案／PO-Type／前 15 大料號、Q_Project（最近一個已結束的季，前 6 大專案）、與主檔 PO Graph 核對、Customer Order Details 摘要；「匯出 Excel」含全部表格與加上 Category、Central、Topmost PN、Project 的 PO 明細。
+- 週：週一到週日，切在月底；月初若是週六、週日併入下一週（例：11/1–11/8）。報告期間選單有最近 8 個完整週、各月、各季、各年。
+- 畫面（每一段都有圖與表）：KPI、資料檢查、PO Graph 三張堆疊圖與重算表、期間的供應商（可勾選要看的供應商，每家都有占比，勾選會記住）、專案、PO-Type、前 15 大料號、Q_Project（報告期間選季就用那一季，否則用最近一個已結束的季；前 6 大專案的金額、占該季、累計占比、料號數）、與主檔 PO Graph 核對、Customer Order Details 摘要。
+- 格式：表格金額 `$` 兩位小數、百分比兩位小數；KPI 與圖表用 $M／$K（兩位小數）。圖表文字一律英文、沒有外框與格線，顏色 MP 藍 (91,155,213)、After MP 橘 (237,125,49)、CTE 綠 (112,173,71)、其他灰，類別圖由高到低排序。
+- 匯出 Excel：PO Graph、期間明細、Q_Project、主檔核對、Customer Orders、資料檢查，以及加上 Category、Central、MBO／LCM、Topmost PN、Project 的 PO 明細；金額格式 `$#,##0.00`、百分比 `0.00%`。
 
 ## 訂單檔格式
 
