@@ -234,6 +234,21 @@
   .inv-checks li span { font-weight:700; margin-right:4px; }
   .inv-checks li.inv-warn { border-color:var(--warn); color:var(--warn); }
   .inv-checks li.inv-ok span { color:#3E8A4F; }
+  /* 採購報表分頁（po_report.js） */
+  tr.poa-avg td { color:var(--mute); }
+  tr.poa-sel td { background:var(--hover) !important; font-weight:700; }
+  #poa-graph td:first-child, #poa-graph th:first-child { position:sticky; left:0; background:var(--panel); z-index:1; }
+  #poa-graph th:first-child { background:var(--navy); z-index:2; }
+  #poa-graph tr:nth-child(even) td:first-child { background:var(--stripe); }
+  #poa-graph tr.grp td:first-child { background:var(--stripe); }
+  #poa-graph tr.poa-sel td:first-child { background:var(--hover); }
+  .poa-charts .chart { min-width:0; }
+  /* 直條：總額標在長條正上方；類別名稱可換行，十根長條在半寬也放得下 */
+  .poa-charts .bars { gap:6px; }
+  #poa-ch3 .bars { justify-content:flex-start; }
+  .poa-charts .bars .b { min-width:0; max-width:130px; }
+  .poa-charts .bars.tall .b .segs { height:auto; width:78%; }
+  .poa-charts .bars .b span { white-space:normal; text-align:center; line-height:1.2; font-size:.72rem; min-height:2.5em; padding-top:2px; }
   .toast { position:fixed; right:16px; bottom:16px; background:var(--navy); color:#fff; padding:10px 16px; border-radius:8px; max-width:min(420px, calc(100vw - 32px)); font-size:.9rem; display:none; z-index:9; white-space:pre-wrap; }
   .small { font-size:.82rem; color:var(--mute); }
   /* 名詞說明 */
@@ -292,6 +307,7 @@
     <button data-tab="ship"><span class="ico">🚚</span><span data-t="出貨與到貨">出貨與到貨</span></button>
     <button data-tab="report"><span class="ico">📊</span><span data-t="報表與分析">報表與分析</span></button>
     <button data-tab="inv"><span class="ico">🏬</span><span data-i="庫存報告">庫存報告</span></button>
+    <button data-tab="poa"><span class="ico">🛒</span><span data-p="採購報表">採購報表</span></button>
     <button data-tab="coord"><span class="ico">🤝</span><span data-t="跨單位協調">跨單位協調</span></button>
   </nav>
 
@@ -299,7 +315,7 @@
   <!-- 資料來源 -->
   <section class="tab active" id="tab-source">
     <div class="row panel">
-      <label><span data-t="AIO 匯出檔（.xlsx，工作表 AllInOneData）">AIO 匯出檔（.xlsx，工作表 AllInOneData）</span><span class="file off"><input type="file" id="aio" accept=".xlsx,.xlsm" disabled><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+      <label><span data-t="AIO 匯出檔（Excel、CSV 或文字檔）">AIO 匯出檔（Excel、CSV 或文字檔）</span><span class="file off"><input type="file" id="aio" accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv" disabled><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
       <label><span data-t="分析期間">分析期間</span><select id="period" data-t-opts>
         <option value="上個月 1 日至今" selected>上個月 1 日至今</option><option value="本季">本季</option><option value="最近 3 個月">最近 3 個月</option>
         <option value="最近 6 個月">最近 6 個月</option><option value="最近 12 個月">最近 12 個月</option><option value="全部">全部</option><option value="自訂起日">自訂起日</option>
@@ -417,7 +433,7 @@
     <div class="caption" data-t="AIO 資料沒有採購訂單，這個模組用匯入的訂單檔計算準交率與逾期清單。">AIO 資料沒有採購訂單，這個模組用匯入的訂單檔計算準交率與逾期清單。</div>
     <div class="row panel">
       <button class="btn" id="po-tmpl" data-t="產生訂單範本">產生訂單範本</button>
-      <label><span data-t="匯入訂單檔（Excel／CSV）">匯入訂單檔（Excel／CSV）</span><span class="file"><input type="file" id="po-file" accept=".xlsx,.xls,.csv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+      <label><span data-t="匯入訂單檔（Excel、CSV 或文字檔）">匯入訂單檔（Excel、CSV 或文字檔）</span><span class="file"><input type="file" id="po-file" accept=".xlsx,.xlsm,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
     </div>
     <div class="kpis" id="po-kpis"></div>
     <div id="po-body" style="display:none">
@@ -478,9 +494,9 @@
     <div class="section" data-i="月底庫存報告（Stock Holding by Ageing）">月底庫存報告（Stock Holding by Ageing）</div>
     <div class="row panel">
       <div class="inv-slots">
-        <label><span data-i="CSS Inventory（必填）">CSS Inventory（必填）</span><span class="file"><input type="file" id="inv-css" accept=".xlsx,.xlsm,.xlsb"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
-        <label><span data-i="PLS Picklist（選填）">PLS Picklist（選填）</span><span class="file"><input type="file" id="inv-pick" accept=".xlsx,.xlsm,.xlsb"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
-        <label><span data-i="PLS Stock（選填）">PLS Stock（選填）</span><span class="file"><input type="file" id="inv-stock" accept=".xlsx,.xlsm,.xlsb"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+        <label><span data-i="CSS Inventory（必填）">CSS Inventory（必填）</span><span class="file"><input type="file" id="inv-css" accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+        <label><span data-i="PLS Picklist（選填）">PLS Picklist（選填）</span><span class="file"><input type="file" id="inv-pick" accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+        <label><span data-i="PLS Stock（選填）">PLS Stock（選填）</span><span class="file"><input type="file" id="inv-stock" accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
         <label><span data-i="主檔 Stock Holding by Ageing（選填）">主檔 Stock Holding by Ageing（選填）</span><span class="file"><input type="file" id="inv-master" accept=".xlsx,.xlsm,.xlsb"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
       </div>
       <label><span data-i="資料月份">資料月份</span><select id="inv-month"></select></label>
@@ -510,6 +526,68 @@
         <div class="two">
           <div><div class="section" data-i="Feili（HUB）">Feili（HUB）</div><div id="inv-feili"></div></div>
           <div><div class="section" data-i="Open picklist 依 NS">Open picklist 依 NS</div><div id="inv-pickns"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 採購報表：AAP PO to ODM（PAP PO Amount／AAP PO Purchase Report 週報）。程式在 po_report.js（畫面）與 po_worker.js（讀檔與計算），
+       文字檔（CSV／TXT）由 tabular.js 讀；不需要瀏覽器版 Python。 -->
+  <section class="tab" id="tab-poa">
+    <div class="section" data-p="AAP PO 採購報表（AAP PO to ODM）">AAP PO 採購報表（AAP PO to ODM）</div>
+    <div class="row panel">
+      <div class="inv-slots">
+        <label><span data-p="Supplier PO 明細（必填，可多選）">Supplier PO 明細（必填，可多選）</span><span class="file"><input type="file" id="poa-po" multiple accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+        <label><span data-p="AAP Critical Report（選填）">AAP Critical Report（選填）</span><span class="file"><input type="file" id="poa-crit" accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+        <label><span data-p="Customer Order Details（選填）">Customer Order Details（選填）</span><span class="file"><input type="file" id="poa-cust" accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+      </div>
+      <label><span data-p="報告期間">報告期間</span><select id="poa-period" disabled></select></label>
+      <button class="btn" id="poa-xlsx" disabled data-p="匯出 Excel">匯出 Excel</button>
+      <span class="small" id="poa-status"></span>
+    </div>
+    <div class="caption" data-p="Supplier PO 明細可放主檔（PAP PO Amount 的 Supplier PO order details 工作表）或系統匯出的 Supplier PO Detail Report；兩個都選時，同一 PO、同一 LineItem 以資料日期較新的檔案為準。Excel、CSV、TXT 都可以，分隔符號與編碼自動判斷。計算在瀏覽器裡進行，不會上傳。">Supplier PO 明細可放主檔（PAP PO Amount 的 Supplier PO order details 工作表）或系統匯出的 Supplier PO Detail Report；兩個都選時，同一 PO、同一 LineItem 以資料日期較新的檔案為準。Excel、CSV、TXT 都可以，分隔符號與編碼自動判斷。計算在瀏覽器裡進行，不會上傳。</div>
+    <div class="caption" data-p="規則（與主檔 PO Graph 相同）：金額＝Total PO Cost，依 POOrderDate 歸期；Central＝COMPAL、QUANTA、HUA QIN 三家，料號 NB. 為 MBO、6M. 為 LCM，只算 MP 與 After MP；CTE 依主檔「公式」工作表的 PO-Type 規則；Others＝總額－Central－CTE。">規則（與主檔 PO Graph 相同）：金額＝Total PO Cost，依 POOrderDate 歸期；Central＝COMPAL、QUANTA、HUA QIN 三家，料號 NB. 為 MBO、6M. 為 LCM，只算 MP 與 After MP；CTE 依主檔「公式」工作表的 PO-Type 規則；Others＝總額－Central－CTE。</div>
+    <div class="caption" id="poa-info"></div>
+    <div id="poa-result" style="display:none">
+      <div class="kpis" id="poa-kpis"></div>
+      <div class="section" data-p="資料檢查">資料檢查</div>
+      <ul class="inv-checks" id="poa-checks"></ul>
+      <div class="section" data-p="PO Graph（重算）">PO Graph（重算）</div>
+      <div id="poa-graph"></div>
+      <div class="two poa-charts" style="margin-top:12px">
+        <div class="chart" id="poa-ch1"></div>
+        <div class="chart" id="poa-ch2"></div>
+      </div>
+      <div class="chart poa-charts" id="poa-ch3" style="margin-top:12px"></div>
+      <div class="section" id="poa-sel-title"></div>
+      <div class="two">
+        <div><div class="section" data-p="依供應商">依供應商</div><div id="poa-sup"></div></div>
+        <div><div class="section" data-p="依專案">依專案</div><div id="poa-proj"></div></div>
+      </div>
+      <div class="two">
+        <div><div class="section" data-p="依 PO-Type">依 PO-Type</div><div id="poa-sub"></div></div>
+        <div><div class="section" data-p="前 15 大料號">前 15 大料號</div><div id="poa-parts"></div></div>
+      </div>
+      <div id="poa-qp-wrap">
+        <div class="section" id="poa-qp-title"></div>
+        <div id="poa-qp"></div>
+      </div>
+      <div id="poa-cmp-wrap">
+        <div class="section" data-p="與主檔 PO Graph 核對">與主檔 PO Graph 核對</div>
+        <div class="caption" data-p="主檔的 PO Graph 多為貼上的數值；系統轉換前貼上的月份，因之後取消未交部分而與目前明細不同，屬正常。">主檔的 PO Graph 多為貼上的數值；系統轉換前貼上的月份，因之後取消未交部分而與目前明細不同，屬正常。</div>
+        <div id="poa-cmp"></div>
+      </div>
+      <div id="poa-cust-wrap">
+        <div class="section" data-p="Customer Order Details（NS 向 HUB 下單）">Customer Order Details（NS 向 HUB 下單）</div>
+        <div class="kpis" id="poa-cust-kpis"></div>
+        <div class="two">
+          <div><div class="section" data-p="依 NS">依 NS</div><div id="poa-cust-ns"></div></div>
+          <div><div class="section" data-p="依 Subject">依 Subject</div><div id="poa-cust-subject"></div></div>
+        </div>
+        <div class="two">
+          <div><div class="section" data-p="依 Order Type">依 Order Type</div><div id="poa-cust-type"></div>
+               <div class="section" data-p="依 Item Type">依 Item Type</div><div id="poa-cust-item"></div></div>
+          <div><div class="section" data-p="前 15 大料號">前 15 大料號</div><div id="poa-cust-parts"></div></div>
         </div>
       </div>
     </div>
@@ -552,16 +630,18 @@
 </div>
 <div class="toast" id="toast"></div>
 <!-- config.local.js 只在本機測試時存在（.gitignore），用來改 Pyodide／wheel 來源 -->
-<script src="config.js?v=2026-10-13g"></script>
+<script src="config.js?v=2026-12-01a"></script>
 <script src="config.local.js" onerror="void 0"></script>
 <!-- ui_strings.js 由 make_ui_strings.py 從 i18n.py 產生：不必等 Python 啟動就能切換語言、看名詞說明 -->
-<script src="ui_strings.js?v=2026-10-13g"></script>
+<script src="ui_strings.js?v=2026-12-01a"></script>
 <!-- ?v= 要與 app.js 內的 V 一致；改版時一起改，避免瀏覽器用舊快取 -->
-<script src="countries.js?v=2026-10-13g"></script>
-<script src="world.js?v=2026-10-13g"></script>
-<script src="db.js?v=2026-10-13g"></script>
-<script src="app.js?v=2026-10-13g"></script>
+<script src="countries.js?v=2026-12-01a"></script>
+<script src="world.js?v=2026-12-01a"></script>
+<script src="db.js?v=2026-12-01a"></script>
+<script src="app.js?v=2026-12-01a"></script>
 <!-- 庫存報告分頁；?v= 與 inventory.js 內的 V 一致 -->
-<script src="inventory.js?v=2026-11-10a"></script>
+<script src="inventory.js?v=2026-12-01a"></script>
+<!-- 採購報表分頁；?v= 與 po_report.js 內的 V 一致 -->
+<script src="po_report.js?v=2026-12-01a"></script>
 </body>
 </html>

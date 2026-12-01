@@ -1,4 +1,5 @@
 /* 庫存報告分頁的 Web Worker：用 SheetJS 讀 CSS Inventory／PLS Picklist／PLS Stock／主檔，計算月底庫存報告的數字。
+ * CSS／Picklist／Stock 也可以是 CSV／TXT（tabular.js 自動判斷編碼與分隔符號）；主檔只接受 Excel。
  * 不需要 Pyodide，選好檔案就能算。檔案只在瀏覽器裡處理，不會上傳。
  * 訊息：主畫面 → {id, cmd, args}；回覆 {id, ok, result | error}；進度 {type:"log", msg}
  * cmd：
@@ -33,7 +34,7 @@ function log(msg) { self.postMessage({ type: "log", msg }); }
 self.onmessage = async (ev) => {
   const { id, cmd, args } = ev.data;
   try {
-    if (cmd === "init") { if (!XLSX_READY) { importScripts(args.xlsxUrl); XLSX_READY = true; } self.postMessage({ id, ok: true, result: true }); return; }
+    if (cmd === "init") { if (!XLSX_READY) { importScripts(args.xlsxUrl); importScripts("tabular.js?v=" + (args.v || "")); XLSX_READY = true; } self.postMessage({ id, ok: true, result: true }); return; }
     let result;
     if (cmd === "load") result = load(args);
     else if (cmd === "compute") result = compute(args);
@@ -72,7 +73,21 @@ function ymd(d) { const p = (n) => String(n).padStart(2, "0"); return d ? `${d.g
 
 function load({ kind, buf, name }) {
   log(`讀取 ${name}…`);
-  if (kind === "master") return loadMaster(buf, name);
+  if (kind === "master") {
+    if (TAB.isText(new Uint8Array(buf))) throw new Error(`${name}：主檔請選 Excel 檔`);
+    return loadMaster(buf, name);
+  }
+  if (TAB.isText(new Uint8Array(buf))) {
+    // 文字檔：表頭不一定在第一列，用必要欄位找
+    const all = TAB.readText(new Uint8Array(buf)).rows;
+    const key = { css: ["FinRevEntity"], pick: ["CustCode"], stock: ["WM_DESC"] }[kind];
+    const rows = all.slice(Math.max(0, TAB.findHeader(all, key)));
+    const h = headerIndex(rows[0]);
+    if (kind === "css") return loadCss(rows, h, name);
+    if (kind === "pick") return loadPick(rows, h, name);
+    if (kind === "stock") return loadStock(rows, h, name, null);
+    throw new Error("unknown kind " + kind);
+  }
   // auto mail 檔：明細在 View 工作表；只解析這一張，速度快很多
   const probe = XLSX.read(new Uint8Array(buf), { type: "array", bookSheets: true });
   const sheet = probe.SheetNames.includes("View") ? "View" : probe.SheetNames[0];

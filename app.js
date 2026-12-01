@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   // 版本字串：改了 app.js／worker.js／*.py 就一併改這裡與 index.html 的 app.js?v=，避免瀏覽器用舊快取
-  const V = "2026-10-13g";
+  const V = "2026-12-01a";
   const DEFAULTS = {
     pyodideBase: "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/",
     xlsxUrl: "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
@@ -163,7 +163,7 @@
   // ------------------------------------------------------------ 步驟進度面板（啟動／載入的動畫）
   const PHASES = {
     boot: { title: "準備中", done: "就緒", steps: [["runtime", "下載分析工具（第一次比較久）"], ["pandas", "準備資料處理功能"], ["engine", "準備分析功能"], ["extras", "準備圖表與匯出功能（背景進行）"]] },
-    load: { title: "載入並分析", done: "完成", steps: [["read", "讀取 Excel"], ["clean", "整理資料"], ["analyze", "執行分析"], ["parts", "零件明細"]] },
+    load: { title: "載入並分析", done: "完成", steps: [["read", "讀取檔案"], ["clean", "整理資料"], ["analyze", "執行分析"], ["parts", "零件明細"]] },
     save: { title: "存入資料庫", done: "已存入", steps: [["meta", "建立匯入紀錄"], ["rows", "上傳案件"]] },
   };
   const PCT = { load: { read: [0, 10], clean: [10, 25], analyze: [25, 92], parts: [92, 100] }, save: { meta: [0, 8], rows: [8, 100] } };
@@ -1046,6 +1046,6 @@
   renderActions();
   startPhase("boot");
   renderMap($("src-map-svg"), null);   // 還沒載入資料：先畫空的世界地圖
-  call("boot", Object.assign({ lang: LANG }, CFG)).catch(bootFailed);
+  call("boot", Object.assign({ lang: LANG, v: V }, CFG)).catch(bootFailed);
   dbInit();
 })();

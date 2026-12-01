@@ -68,9 +68,118 @@ PRESET_COUNTRIES = ["Thailand", "Indonesia", "Philippines", "Vietnam", "Malaysia
 
 
 
+# ------------------------------------------------------------ 讀檔：Excel 或文字檔（CSV／TXT）
+# 規則與網頁版 tabular.js 相同：自動判斷編碼（UTF-8／UTF-16／Big5）與分隔符號（逗號、Tab、|、分號），
+# 也接受「| 分隔、每列尾端補一串逗號」的匯出檔（AAP Critical Report）。
+def _read_bytes(src):
+    if isinstance(src, (bytes, bytearray)):
+        return bytes(src)
+    if hasattr(src, "read"):
+        pos = src.tell() if hasattr(src, "tell") else None
+        b = src.read()
+        if pos is not None:
+            src.seek(pos)
+        return b
+    with open(src, "rb") as f:
+        return f.read()
+
+
+def is_text_bytes(b):
+    if not b:
+        return False
+    if b[:2] == b"PK" or b[:4] == b"\xd0\xcf\x11\xe0":
+        return False
+    if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return True
+    head = b[:8192]
+    if not any(c < 9 or 13 < c < 32 and c != 27 for c in head):
+        return True
+    return sum(1 for c in head[1::2] if c == 0) > len(head) / 4
+
+
+def _decode_text(b):
+    if b[:2] == b"\xff\xfe":
+        return b[2:].decode("utf-16le", "replace")
+    if b[:2] == b"\xfe\xff":
+        return b[2:].decode("utf-16be", "replace")
+    head = b[:8192]
+    if sum(1 for c in head[1::2] if c == 0) > len(head) / 4:
+        return b.decode("utf-16le", "replace")
+    if b[:3] == b"\xef\xbb\xbf":
+        b = b[3:]
+    for enc in ("utf-8", "big5", "cp1252"):
+        try:
+            return b.decode(enc)
+        except UnicodeDecodeError:
+            pass
+    return b.decode("utf-8", "replace")
+
+
+def _count_outside(line, d):
+    n, q = 0, False
+    for ch in line:
+        if ch == '"':
+            q = not q
+        elif not q and ch == d:
+            n += 1
+    return n
+
+
+def read_text_rows(b):
+    """文字檔 → 列的串列（字串去頭尾空白，空字串改成 None，整列空白的略過）。"""
+    import csv
+    text = _decode_text(_read_bytes(b))
+    lines = [l for l in text.splitlines() if l.strip()]
+    sample = lines[:200]
+    if not sample:
+        return []
+    best, best_n = ",", -1
+    for d in ("\t", "|", ";", ","):
+        counts = sorted(_count_outside(l, d) for l in sample)
+        m = counts[len(counts) // 2]
+        if m > best_n:
+            best, best_n = d, m
+    if best != "," and sum(1 for l in sample if l.rstrip().endswith(",")) / len(sample) >= 0.8:
+        rows = []
+        for line in lines:
+            line = re.sub(r",+\s*$", "", line)
+            if len(line) > 1 and line[0] == '"' and line[-1] == '"':
+                line = line[1:-1].replace('""', '"')
+            rows.append(line.split(best))
+    else:
+        rows = list(csv.reader(text.splitlines(), delimiter=best))
+    out = []
+    for r in rows:
+        r = [(v.strip() or None) for v in r]
+        if any(v is not None for v in r):
+            out.append(r)
+    return out
+
+
+def read_table(src, header=True):
+    """讀 Excel 或文字檔成 DataFrame。header=True 用第一列當欄名；False 回傳整張表（header=None）。"""
+    b = _read_bytes(src)
+    if is_text_bytes(b):
+        rows = read_text_rows(b)
+        if not rows:
+            return pd.DataFrame()
+        width = max(len(r) for r in rows)
+        rows = [r + [None] * (width - len(r)) for r in rows]
+        if not header:
+            return pd.DataFrame(rows)
+        cols = [str(c).strip() if c is not None else f"Unnamed: {i}" for i, c in enumerate(rows[0])]
+        return pd.DataFrame(rows[1:], columns=cols)
+    import io
+    return pd.read_excel(io.BytesIO(b), header=0 if header else None)
+
+
 def load_aio(path, sheet=None):
-    """讀 AIO 匯出檔，回傳乾淨的 DataFrame（尚未篩期間）。"""
-    xls = pd.ExcelFile(path)
+    """讀 AIO 匯出檔（Excel 讀 AllInOneData 工作表；也接受 CSV／TXT），回傳乾淨的 DataFrame（尚未篩期間）。"""
+    import io
+    b = _read_bytes(path)
+    if is_text_bytes(b):
+        return clean_raw(read_table(b, header=False))
+    xls = pd.ExcelFile(io.BytesIO(b))
     if sheet is None:
         sheet = "AllInOneData" if "AllInOneData" in xls.sheet_names else xls.sheet_names[0]
     raw = pd.read_excel(xls, sheet_name=sheet, header=None)

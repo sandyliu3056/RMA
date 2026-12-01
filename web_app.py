@@ -170,7 +170,7 @@ tabs = st.tabs(["資料來源", "需求規劃", "庫存與缺料", "訂單與交
 
 with tabs[0]:
     c1, c2 = st.columns([3, 1])
-    up = c1.file_uploader("AIO 匯出檔（.xlsx，工作表 AllInOneData）", type=["xlsx", "xlsm"])
+    up = c1.file_uploader("AIO 匯出檔（Excel、CSV 或文字檔）", type=["xlsx", "xlsm", "csv", "txt"])
     start = c2.text_input("分析起日（留空＝資料最後日期的前一個月 1 日）", placeholder="2026-08-01")
     if st.button("載入並分析", type="primary", disabled=up is None):
         raw_bytes = up.getvalue()
@@ -191,7 +191,7 @@ with tabs[0]:
 
     if rep is None:
         st.markdown("""
-1. 選擇 AIO 匯出檔（.xlsx，工作表 AllInOneData）
+1. 選擇 AIO 匯出檔（Excel、CSV 或文字檔）
 2. 按「載入並分析」，約 10–30 秒
 3. 到各分頁查看，或在「報表與分析」下載 Excel／PPT
 """)
@@ -275,10 +275,10 @@ with tabs[3]:
     c1, c2 = st.columns([1, 3])
     c1.download_button("下載訂單範本", xlsx_bytes(tmpl, index=False), "零件訂單範本.xlsx",
                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_tmpl")
-    pof = c2.file_uploader("匯入訂單檔（Excel／CSV）", type=["xlsx", "xls", "csv"], key="po_up")
+    pof = c2.file_uploader("匯入訂單檔（Excel、CSV 或文字檔）", type=["xlsx", "xls", "csv", "txt"], key="po_up")
     if pof is not None:
         try:
-            po = pd.read_csv(pof) if pof.name.lower().endswith(".csv") else pd.read_excel(pof)
+            po = E.read_table(pof)
             need = ["訂單號", "料號", "供應商", "數量", "下單日", "承諾交期", "實際到貨日"]
             miss = [c for c in need if c not in po.columns]
             if miss:

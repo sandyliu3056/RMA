@@ -304,8 +304,8 @@ EN = {
     "零件未使用率": "Unused Parts Rate",
     "SLA 達成率": "SLA Attainment",
     "保固 30 天內到期在途": "Open, Warranty ≤30 Days",
-    "1. 選擇 AIO 匯出檔（.xlsx，工作表 AllInOneData）\n2. 按「載入並分析」，約 10–30 秒\n3. 到各分頁查看，或在「報表與分析」匯出 Excel／PPT":
-        "1. Pick the AIO export file (.xlsx, sheet AllInOneData)\n2. Click \"Load & Analyze\" (takes about 10–30 seconds)\n3. Browse the tabs, or export Excel/PowerPoint from \"Reports & Analysis\"",
+    "1. 選擇 AIO 匯出檔（Excel、CSV 或文字檔）\n2. 按「載入並分析」，約 10–30 秒\n3. 到各分頁查看，或在「報表與分析」匯出 Excel／PPT":
+        "1. Pick the AIO export file (Excel, CSV or text)\n2. Click \"Load & Analyze\" (takes about 10–30 seconds)\n3. Browse the tabs, or export Excel/PowerPoint from \"Reports & Analysis\"",
     "尚未載入資料": "No data loaded",
     "載入中…": "Loading…",
     "載入失敗": "Load failed",

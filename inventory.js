@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-11-10a";
+  const V = "2026-12-01a";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
@@ -103,7 +103,7 @@
   let inited = null;
   function call(cmd, args, transfer) {
     const w = getWorker();
-    if (!inited) inited = new Promise((res, rej) => { const id = ++seq; pending.set(id, { resolve: res, reject: rej }); w.postMessage({ id, cmd: "init", args: { xlsxUrl: XLSX_URL } }); });
+    if (!inited) inited = new Promise((res, rej) => { const id = ++seq; pending.set(id, { resolve: res, reject: rej }); w.postMessage({ id, cmd: "init", args: { xlsxUrl: XLSX_URL, v: V } }); });
     return inited.then(() => new Promise((resolve, reject) => {
       const id = ++seq; pending.set(id, { resolve, reject }); w.postMessage({ id, cmd, args }, transfer || []);
     }));

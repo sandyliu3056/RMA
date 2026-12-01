@@ -663,7 +663,7 @@ class App(tk.Tk):
         self.kpi_frame.pack(fill='x', padx=8)
         self.log = tk.Text(f, height=18, font=('Consolas', 9), bg=CARD, relief='flat', highlightthickness=1, highlightbackground=LINE)
         self.log.pack(fill='both', expand=True, padx=12, pady=8)
-        self._log(T('1. 選擇 AIO 匯出檔（.xlsx，工作表 AllInOneData）\n2. 按「載入並分析」，約 10–30 秒\n3. 到各分頁查看，或在「報表與分析」匯出 Excel／PPT'))
+        self._log(T('1. 選擇 AIO 匯出檔（Excel、CSV 或文字檔）\n2. 按「載入並分析」，約 10–30 秒\n3. 到各分頁查看，或在「報表與分析」匯出 Excel／PPT'))
 
     def _log(self, msg):
         self.log.insert('end', msg + '\n')
@@ -671,7 +671,7 @@ class App(tk.Tk):
         self.update_idletasks()
 
     def _browse(self):
-        p = filedialog.askopenfilename(filetypes=[('Excel', '*.xlsx *.xlsm')])
+        p = filedialog.askopenfilename(filetypes=[(L('Excel／CSV／文字檔', 'Excel/CSV/Text'), '*.xlsx *.xlsm *.csv *.txt'), ('Excel', '*.xlsx *.xlsm')])
         if p:
             self.path_var.set(p)
 
@@ -825,11 +825,11 @@ class App(tk.Tk):
                                            f"Template saved to: {path}\nColumns: {', '.join(T(c) for c in PO_COLS)} (leave Received Date blank if not received yet)"))
 
     def _po_import(self):
-        path = filedialog.askopenfilename(filetypes=[(L("Excel／CSV", "Excel/CSV"), "*.xlsx *.xls *.csv")])
+        path = filedialog.askopenfilename(filetypes=[(L("Excel／CSV／文字檔", "Excel/CSV/Text"), "*.xlsx *.xls *.csv *.txt")])
         if not path:
             return
         try:
-            po = pd.read_csv(path) if path.lower().endswith(".csv") else pd.read_excel(path)
+            po = E.read_table(path)
             # 中英文欄名都接受，內部統一成中文
             alias = {}
             for c in PO_COLS:

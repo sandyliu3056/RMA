@@ -48,14 +48,14 @@ WEB_EN = {
     "瀏覽器版 Python 已就緒，請選擇 AIO 匯出檔。": "Python is ready. Pick an AIO export file.",
     "系統還在準備中，請稍等一下": "Still getting ready. Please wait a moment",
     "啟動失敗：": "Startup failed: ",
-    "AIO 匯出檔（.xlsx，工作表 AllInOneData）": "AIO export file (.xlsx, sheet AllInOneData)",
+    "AIO 匯出檔（Excel、CSV 或文字檔）": "AIO export file (Excel, CSV or text)",
     "分析起日（留空＝資料最後日期的前一個月 1 日）": "Analysis start date (blank = 1st of the month before the last data date)",
     "只分析這天以後建立的案件。不填的話，會自動從「上個月 1 日」開始：例如資料最後一天是 9/21，就分析 8/1 到 9/21。":
         "Only cases created on or after this date are included. Leave it blank to start from the 1st of the previous month: "
         "if your data runs through Sep 21, the analysis covers Aug 1 – Sep 21.",
     "分析起日格式不對，請輸入像 2026-08-01 這樣的日期，或留空。": "The start date isn't valid. Enter a date like 2026-08-01, or leave it blank.",
-    "1. 選擇 AIO 匯出檔（.xlsx，工作表 AllInOneData）\n2. 按「載入並分析」，第一次約 1 分鐘（分析在你的瀏覽器裡進行；除非你按「存入資料庫」，檔案不會上傳）\n3. 到各分頁查看，或在「報表與分析」下載 Excel／PPT":
-        "1. Pick the AIO export file (.xlsx, sheet AllInOneData)\n2. Click \"Load & Analyze\" (about a minute the first time; everything runs in your browser and nothing is uploaded unless you click \"Save to database\")\n3. Browse the tabs, or download Excel/PowerPoint from \"Reports & Analysis\"",
+    "1. 選擇 AIO 匯出檔（Excel、CSV 或文字檔）\n2. 按「載入並分析」，第一次約 1 分鐘（分析在你的瀏覽器裡進行；除非你按「存入資料庫」，檔案不會上傳）\n3. 到各分頁查看，或在「報表與分析」下載 Excel／PPT":
+        "1. Pick the AIO export file (Excel, CSV or text)\n2. Click \"Load & Analyze\" (about a minute the first time; everything runs in your browser and nothing is uploaded unless you click \"Save to database\")\n3. Browse the tabs, or download Excel/PowerPoint from \"Reports & Analysis\"",
     "各狀態在途件數": "Open cases by status group",
     "各國案件分布": "Cases by country",
     # 分析期間
@@ -142,7 +142,7 @@ WEB_EN = {
     "記憶體不足，請關閉其他分頁後重試。": "Out of memory. Close other tabs and try again.",
     "只顯示前 {0} 列，共 {1} 列；匯出 Excel 可取得全部。": "Showing the first {0} of {1} rows; export to Excel for the full table.",
     "每週申請零件顆數（完整週）": "Parts requested per week (full weeks)",
-    "匯入訂單檔（Excel／CSV）": "Import PO file (Excel/CSV)",
+    "匯入訂單檔（Excel、CSV 或文字檔）": "Import PO file (Excel, CSV or text)",
     "紅字＝放超過 7 天的案件有 10 件以上的維修站": "Red = sites with 10+ cases waiting over 7 days",
     "紅字＝保固已經過期（建案時在保固內），結案時要按保固內處理": "Red = warranty already expired (was in warranty at creation); close as in-warranty",
     "匯出": "Export",
@@ -215,7 +215,7 @@ WEB_EN = {
     "準備資料處理功能": "Prepare data processing",
     "準備分析功能": "Prepare the analysis",
     "準備圖表與匯出功能（背景進行）": "Prepare charts & export (in the background)",
-    "讀取 Excel": "Read the Excel file",
+    "讀取檔案": "Read the file",
     "整理資料": "Prepare the data",
     "執行分析": "Run the analyses",
     "零件明細": "Parse part lines",

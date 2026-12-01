@@ -20,7 +20,7 @@ const MSG = {
     extrasFail: "圖表與匯出功能載入失敗（需要時會再試一次）：",
     fontFail: "字型載入失敗：",
     fetchFail: "讀取 {0} 失敗（{1}）",
-    reading: "讀取 Excel…",
+    reading: "讀取檔案…",
     rows: "工作表共 {0} 列",
   },
   en: {
@@ -33,7 +33,7 @@ const MSG = {
     extrasFail: "Charts and export failed to load (will retry when needed): ",
     fontFail: "Font failed to load: ",
     fetchFail: "Failed to read {0} ({1})",
-    reading: "Reading the Excel file…",
+    reading: "Reading the file…",
     rows: "{0} rows in the worksheet",
   },
 };
@@ -63,6 +63,7 @@ async function boot(cfg) {
   progress(3, M.download);
   importScripts(cfg.pyodideBase + "pyodide.js");
   importScripts(cfg.xlsxUrl);
+  importScripts("tabular.js?v=" + (cfg.v || ""));
   pyodide = await loadPyodide({ indexURL: cfg.pyodideBase });
   pyodide.setStdout({ batched: (s) => log(s) });
   pyodide.setStderr({ batched: (s) => { if (!/Glyph|UserWarning|warnings\.warn|font cache/.test(s)) log(s); } });
@@ -135,8 +136,11 @@ for fn in os.listdir("/app/fonts"):
   log(M.extrasDone);
 }
 
-/* 用 SheetJS 把 Excel 讀成「列的陣列」。cellDates 讓日期變成 Date 物件，到 Python 端會變成 datetime。 */
+/* 用 SheetJS 把 Excel 讀成「列的陣列」。cellDates 讓日期變成 Date 物件，到 Python 端會變成 datetime。
+ * CSV／TXT 交給 tabular.js（自動判斷編碼與分隔符號），日期是文字，Python 端會再解析。 */
 function readSheet(buf, preferName) {
+  const u8 = new Uint8Array(buf);
+  if (TAB.isText(u8)) return TAB.readText(u8).rows;
   const wb = XLSX.read(new Uint8Array(buf), { type: "array", cellDates: true, dense: true });
   const name = preferName && wb.SheetNames.includes(preferName) ? preferName : wb.SheetNames[0];
   const ws = wb.Sheets[name];
