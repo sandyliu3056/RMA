@@ -77,6 +77,8 @@ async function boot(cfg) {
   pyodide.FS.writeFile("/app/i18n.py", await fetchText(cfg.i18nUrl));
   pyodide.FS.writeFile("/app/rma_engine.py", await fetchText(cfg.engineUrl));
   pyodide.FS.writeFile("/app/web_glue.py", await fetchText(cfg.glueUrl));
+  // 採購報表、庫存報告分頁的 Excel 匯出（含原生圖表）；用到 xlsxwriter，第二段載入後才能執行
+  if (cfg.reportUrl) pyodide.FS.writeFile("/app/xlsx_report.py", await fetchText(cfg.reportUrl));
   progress(90);
   await pyodide.runPythonAsync(`
 import sys, warnings
@@ -208,6 +210,10 @@ self.onmessage = async (ev) => {
       if (cmd === "po_template") { const t = JSON.parse(glue.dispatch("po_template_table", "{}", (m) => log(m))); key = t.key; name = t.name; }
       const td = JSON.parse(glue.dispatch("table_data", JSON.stringify({ key }), (m) => log(m)));
       result = { data: td.columns.length ? sheetB64(td) : null, name: name || td.name };
+    } else if (cmd === "xlsx_report") {
+      await ensureExtras();
+      const mod = pyodide.pyimport("xlsx_report");
+      try { result = { data: mod.build(JSON.stringify(args.spec)), name: args.name }; } finally { mod.destroy(); }
     } else if (cmd === "po") {
       const rows = readSheet(args.buffer, null);
       const pyRows = pyodide.toPy(rows);

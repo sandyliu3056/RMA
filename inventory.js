@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-12-01d";
+  const V = "2026-12-01e";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
@@ -308,7 +308,7 @@
   }
 
   // ------------------------------------------------------------ 匯出（金額 $ 兩位小數、百分比兩位小數）
-  $("inv-xlsx").addEventListener("click", async () => {
+  const exportInvPlain = async () => {
     const R = result; if (!R) return;
     const r0 = (v) => (v == null ? null : Math.round(v * 100) / 100);
     const nsHead = ["NS", t("本月"), t("占比"), t("上月"), t("主檔數字"), t("比去年底"), t("年度目標"), t("舊庫存"), t("舊庫存占比"), t("舊庫存目標"), t("當地幣"), t("匯率"), tf("{0} 年（含）以前", R.oldYear), ...R.yrs.map(String), t("勾選")];
@@ -332,6 +332,60 @@
       a.href = URL.createObjectURL(new Blob([out.buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       a.download = out.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     } catch (err) { status("✕ " + err.message); }
+  };
+
+
+  // 含圖表的 Excel（與採購報表相同：每段表格右邊一張 Excel 圖表；瀏覽器版 Python 還沒就緒或失敗時改匯出只有表格的檔案）
+  async function invSpec() {
+    const R = result, X = window.RMA_XLSX, { XB, barChart, r2n, BLUE, ORANGE, GREEN, GREY, RED } = X;
+    const blocks = [];
+    const ns = [...R.nsTable].sort((a, b) => b.total - a.total);
+    const prev = R.mode === "prev";
+    blocks.push(XB(t("各 NS 庫存") + " · " + R.month, ["NS", t("本月"), t("年度目標"), t("占比"), t("上月"), t("增減"), t("增減%"), t("比去年底"), t("比目標"), t("舊庫存"), t("舊庫存占比"), t("舊庫存目標"), t("還要減"), t("勾選")],
+      ns.map((r) => [r.ns, r0(r.total), r0(r.target), R.total ? r.total / R.total : null, prev ? r0(r.prev) : null, prev && r.prev != null ? r0(r.total - r.prev) : null, prev && r.prev ? r.total / r.prev - 1 : null,
+        r.dec ? r.total / r.dec - 1 : null, r.target ? r.total / r.target - 1 : null, r0(r.old), r.oldPct, r0(r.longTarget), r.longTarget != null ? r0(r.longTarget - r.old) : null, SEL.has(r.ns) ? "Y" : ""])
+        .concat([["AAP", r0(R.total), r0(R.targetTotal), 1, prev ? r0(R.prevTotal) : null, prev && R.prevTotal ? r0(R.total - R.prevTotal) : null, prev && R.prevTotal ? R.total / R.prevTotal - 1 : null, null, R.targetTotal ? R.total / R.targetTotal - 1 : null, r0(R.old), R.oldPct, null, null, ""]]),
+      ["text", "money", "money", "pct", "money", "money", "pct", "pct", "pct", "money", "pct", "money", "money", "text"],
+      { row_style: [...ns.map((r) => (SEL.has(r.ns) ? "sel" : null)), "total"],
+        cells: ns.flatMap((r, i) => [[i, 1, r.target && r.total > r.target ? "high" : null], [i, 5, prev && r.prev != null ? (r.total > r.prev ? "high" : "low") : null], [i, 8, r.target ? (r.total > r.target ? "high" : "low") : null], [i, 10, r.oldPct > 0.2 ? "high" : null], [i, 12, r.longTarget != null ? (r.longTarget - r.old < 0 ? "high" : "low") : null]]).filter((c) => c[2]),
+        chart: barChart(`Inventory by NS: ${R.month}` + (R.targetTotal ? " vs 2026 Target" : ""), [{ col: 1, name: R.month, points: ns.map((r) => (r.target && r.total > r.target ? RED : BLUE)) }].concat(R.targetTotal ? [{ col: 2, name: "2026 Target", color: GREY, labels: false }] : []), { rows: ns.length, legend: true }) }));
+    const old = [...R.nsTable].sort((a, b) => b.old - a.old);
+    blocks.push(XB(`${t("舊庫存")}（${tf("{0} 年（含）以前", R.oldYear)}）`, ["NS", t("舊庫存"), t("舊庫存目標"), t("舊庫存占比")], old.map((r) => [r.ns, r0(r.old), r0(r.longTarget), r.oldPct]), ["text", "money", "money", "pct"],
+      { cells: old.map((r, i) => [i, 1, r.longTarget != null && r.old > r.longTarget ? "high" : null]).filter((c) => c[2]),
+        chart: barChart(`Aged Stock by NS (${R.oldYear} & older)`, [{ col: 1, name: "Aged stock", points: old.map((r) => (r.longTarget != null && r.old > r.longTarget ? RED : ORANGE)) }].concat(old.some((r) => r.longTarget != null) ? [{ col: 2, name: "Aged target", color: GREY, labels: false }] : []), { legend: true }) }));
+    const segEn = [`${R.oldYear} & older`, ...R.yrs.map(String)];
+    const age = [...R.nsTable].sort((a, b) => b.oldPct - a.oldPct);
+    blocks.push(XB(t("庫齡分布"), ["NS", ...segEn, t("合計")], age.map((r) => [r.ns, r.oldPct, ...R.yrs.map((y) => (r.total ? (r.years[y] || 0) / r.total : 0)), r0(r.total)]), ["text", ...segEn.map(() => "pct"), "money"],
+      { chart: { type: "bar", stacked: true, percent: true, title: "Ageing Mix by NS", fmt: "pct", series: segEn.map((n, i) => ({ col: i + 1, name: n, color: AGE_PAL[i % AGE_PAL.length], labels: false })) } }));
+    if (prev) {
+      const d = R.nsTable.filter((r) => r.prev != null).map((r) => ({ ns: r.ns, v: r.total - r.prev, p: r.prev ? r.total / r.prev - 1 : null, prev: r.prev, total: r.total })).sort((a, b) => b.v - a.v);
+      blocks.push(XB(t("本月比上月"), ["NS", t("增減"), t("增減%"), t("上月"), t("本月")], d.map((x) => [x.ns, r0(x.v), x.p, r0(x.prev), r0(x.total)]), ["text", "money", "pct", "money", "money"],
+        { cells: d.map((x, i) => [i, 1, x.v > 0 ? "high" : "low"]), chart: barChart(`Change vs Last Month: ${R.month}`, [{ col: 1, name: "Change", points: d.map((x) => (x.v > 0 ? RED : "#2E8B57")) }]) }));
+    }
+    const wh = [...R.whTable].sort((a, b) => b.total - a.total);
+    blocks.push(XB(t("依倉別"), [t("倉別"), t("金額"), t("占比"), t("性質"), ...R.nsTable.map((r) => r.ns)], wh.map((w) => [w.wh, r0(w.total), R.total ? w.total / R.total : null, w.nat, ...R.nsTable.map((r) => r0(w.byNs[r.ns] || 0))]),
+      ["text", "money", "pct", "text", ...R.nsTable.map(() => "money")], { chart: barChart(`Inventory by Warehouse: ${R.month}`, [{ col: 1, name: "Amount", points: wh.map((w) => NAT_COLOR[w.nat] || GREY) }]) }));
+    blocks.push(XB(t("依倉性質"), [t("性質"), t("金額"), t("占比")], R.natTable.map((n) => [n.nat, r0(n.total), n.pct]), ["text", "money", "pct"],
+      { chart: barChart(`Inventory by Nature: ${R.month}`, [{ col: 1, name: "Amount", points: R.natTable.map((n) => NAT_COLOR[n.nat] || GREY) }]) }));
+    blocks.push(XB(t("舊庫存前 20 料號"), [`${t("料號")} (NS)`, t("金額"), t("占舊庫存"), t("數量"), t("倉別")], R.topOld.map((o) => [`${o.part} (${o.ns})`, r0(o.usd), R.old ? o.usd / R.old : null, o.qty, o.wh]),
+      ["text", "money", "pct", "int", "text"], { note: $("inv-top-note").textContent, chart: barChart(`Top 20 Aged Parts (${R.oldYear} & older)`, [{ col: 1, name: "Amount", color: ORANGE }]) }));
+    if (R.feili) {
+      const f = R.feili, s = f.summary;
+      const comp = [["Hold in Feili", s.hold, s.hasStock], ["Central", s.central, s.hasStock], ["CTE", s.cte, s.hasStock], ["Open Picklist", s.pick, s.hasPick]].filter((c) => c[2]).sort((a, b) => b[1] - a[1]);
+      blocks.push(XB("Feili（HUB）", [t("項目"), t("金額"), t("占比")], comp.map(([k, v]) => [k, r0(v), s.total ? v / s.total : null]).concat([[t("合計"), r0(s.total), 1]]), ["text", "money", "pct"],
+        { row_style: [...comp.map(() => null), "total"], chart: barChart("Feili (HUB) Inventory", [{ col: 1, name: "Amount", points: comp.map(([k]) => (k === "CTE" ? GREEN : k === "Central" ? BLUE : k === "Open Picklist" ? ORANGE : GREY)) }]) }));
+      const pn = Object.entries(f.pickNs).sort((a, b) => b[1] - a[1]);
+      if (pn.length) blocks.push(XB(t("Open picklist 依 NS"), ["NS", t("金額"), t("占比")], pn.map(([k, v]) => [k, r0(v), s.pick ? v / s.pick : null]), ["text", "money", "pct"],
+        { chart: barChart("Open Picklist by NS", [{ col: 1, name: "Amount", color: ORANGE }]) }));
+    }
+    blocks.push(XB(t("資料檢查"), [t("說明")], R.checks.map((c) => [tf(c.key, ...c.args)]), ["text"]));
+    const kp = [...document.querySelectorAll("#inv-kpis .kpi")].map((k) => [k.querySelector(".k").textContent, k.querySelector(".v").textContent, (k.querySelector(".caption") || {}).textContent || ""]);
+    return { name: `Inventory_${R.month}.xlsx`, sheets: [{ name: "Inventory " + R.month, title: `${t("月底庫存報告（Stock Holding by Ageing）")} ${R.month}`, kpis: kp, blocks }] };
+  }
+  const r0 = (v) => (v == null || isNaN(v) ? null : Math.round(v * 100) / 100);
+  $("inv-xlsx").addEventListener("click", () => {
+    if (!result) return;
+    if (window.RMA_XLSX) window.RMA_XLSX.run(invSpec, exportInvPlain, status); else exportInvPlain();
   });
 
   // 語言切換：app.js 改完 localStorage 後再套用

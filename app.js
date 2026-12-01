@@ -5,13 +5,14 @@
 (function () {
   "use strict";
   // 版本字串：改了 app.js／worker.js／*.py 就一併改這裡與 index.html 的 app.js?v=，避免瀏覽器用舊快取
-  const V = "2026-12-01a";
+  const V = "2026-12-01b";
   const DEFAULTS = {
     pyodideBase: "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/",
     xlsxUrl: "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
     engineUrl: "rma_engine.py?v=" + V,
     glueUrl: "web_glue.py?v=" + V,
     i18nUrl: "i18n.py?v=" + V,
+    reportUrl: "xlsx_report.py?v=" + V,
     fonts: ["fonts/NotoSansTC-Regular.otf?v=" + V],
     // openpyxl、python-pptx 與相依套件：網站自帶的 wheel 檔（不連 PyPI）；本機測試可在 config.local.js 改來源
     wheels: ["wheels/et_xmlfile-2.0.0-py3-none-any.whl", "wheels/openpyxl-3.1.5-py2.py3-none-any.whl",
@@ -103,6 +104,8 @@
     else { setT($("boot-text"), "就緒"); $("boot-pill").title = ""; }
   }
   function bootFailed(e) {
+    bootErr = e instanceof Error ? e : new Error(String((e && e.message) || e));
+    if (window.RMA_PY && window.RMA_PY._rej) window.RMA_PY._rej(bootErr);
     const msg = t("啟動失敗：") + friendly(e);
     $("boot-pill").classList.add("fail"); $("boot-pill").title = msg;
     setT($("boot-text"), "啟動失敗");
@@ -110,8 +113,19 @@
     phaseDone = "fail"; const cur = Object.keys(stepState).find((x) => stepState[x] === "run"); if (cur) stepState[cur] = "fail";
     log(msg); toast(msg, 10000); renderSteps(bootPct);
   }
+  // 給採購報表、庫存報告分頁（po_report.js、inventory.js）用：等瀏覽器版 Python 就緒後，產生含圖表的 Excel
+  let readyWait = null, bootErr = null;
+  window.RMA_PY = {
+    failed: () => !!bootErr,
+    build: (spec, name) => {
+      if (bootErr) return Promise.reject(bootErr);
+      if (!readyWait) readyWait = new Promise((res, rej) => { if (ready) res(); else { window.RMA_PY._res = res; window.RMA_PY._rej = rej; } });
+      return readyWait.then(() => call("xlsx_report", { spec, name }));
+    },
+  };
   async function onReady() {
     ready = true;
+    if (window.RMA_PY._res) window.RMA_PY._res();
     try { await syncLang(); } catch (e) { toast(friendly(e), 8000); }
     $("boot-pill").classList.add("ready"); $("boot-pill").title = "";
     setT($("boot-text"), "就緒");

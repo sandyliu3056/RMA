@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-12-01g";
+  const V = "2026-12-01h";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
@@ -120,6 +120,9 @@
       "Part Per Case = Total Part Used ÷ Total Case Closed. Incident counts every In Warranty case; Case Require Part counts only cases that used parts (NumberOfUsedParts not 0). M/last-year AVG = this year's monthly average of cases closed ÷ last year's − 1 (red = up, green = down). This year's row is highlighted.",
     "WarrantyClassification 只算（留白＝全部）": "Count only WarrantyClassification (blank = all)", "排除的 ProposalStatus（多個用、分隔）": "Exclude ProposalStatus (separate with 、 or ,)",
     "NS 清單與 PO Raised Amount 相同。": "The NS list is the same as for PO Raised Amount.",
+    "產生含圖表的 Excel（第一次要等瀏覽器版 Python 準備好）…": "Building the Excel file with charts (the first time waits for the in-browser Python)…",
+    "含圖表的 Excel 產生失敗（{0}），改匯出只有表格的檔案。": "Could not build the Excel file with charts ({0}); exporting tables only.",
+    "瀏覽器版 Python 無法啟動，改匯出只有表格的檔案。": "The in-browser Python could not start; exporting tables only.", "勾選的供應商": "Selected suppliers",
     chk_po: "Supplier PO detail: {0} import(s), {1} lines after merging, PO dates {2} to {3}.",
     chk_check: "{0} lines are classified as Check ({1}); confirm whether they are FOC or Quality.",
     log_ok: "{0} → {1}: {2} lines; new {3}, updated {4}, unchanged {5}.",
@@ -730,7 +733,7 @@
   }
 
   // ------------------------------------------------------------ 匯出（金額 $ 兩位小數、百分比兩位小數）
-  $("poa-xlsx").addEventListener("click", async () => {
+  const exportPoPlain = async () => {
     const R = result; if (!R) return;
     const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
     const sheets = [];
@@ -761,7 +764,7 @@
       a.download = out.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
       status(t("完成"));
     } catch (err) { status("✕ " + err.message); }
-  });
+  };
 
 
   // ------------------------------------------------------------ PO Raised Amount
@@ -901,7 +904,7 @@
     $("rz-xlsx").disabled = false;
   }
 
-  $("rz-xlsx").addEventListener("click", async () => {
+  const exportRzPlain = async () => {
     const R = rzResult; if (!R) return;
     const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100), P = R.period, NS = R.NS;
     const cyMonths = R.months.filter((m) => m.key.slice(0, 4) === String(R.cy));
@@ -927,7 +930,7 @@
       a.download = out.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
       status(t("完成"));
     } catch (err) { status("✕ " + err.message); }
-  });
+  };
 
 
   // ------------------------------------------------------------ AIO Part Per Case
@@ -988,7 +991,7 @@
     $("ppc-result").style.display = "";
     $("ppc-xlsx").disabled = false;
   }
-  $("ppc-xlsx").addEventListener("click", async () => {
+  const exportPpcPlain = async () => {
     const R = ppcResult; if (!R) return;
     const r4 = (x) => (x == null ? null : Math.round(x * 100) / 100);
     const sum = [["NS", "Year", "Total Part Used", "Total Case Closed (Incident)", "Part Per Case (Incident)", "Total Part Used", "Total Case Closed (Case Require Part)", "Part Per Case (Case Require Part)", `M/${R.ly} AVG`]];
@@ -1007,7 +1010,165 @@
       a.download = out.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
       status(t("完成"));
     } catch (err) { status("✕ " + err.message); }
-  });
+  };
+
+
+  // ------------------------------------------------------------ 含圖表的 Excel（瀏覽器版 Python 的 xlsxwriter 寫原生圖表；還沒就緒或失敗時改匯出只有表格的檔案）
+  const STAGE_HEX = { "MP": BLUE, "After MP": ORANGE, "CTE": GREEN };
+  const XB = (title, head, rows, fmt, extra) => Object.assign({ title, head, rows, fmt }, extra || {});
+  const barChart = (title, series, extra) => Object.assign({ type: "bar", title, cat: 0, series }, extra || {});
+  const r2n = (x) => (x == null || isNaN(x) ? null : Math.round(x * 100) / 100);
+  function b64Download(b64, name) {
+    const bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([u8], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  async function xlsxCharts(makeSpec, fallback, setStatus) {
+    const say = setStatus || status;
+    const P = window.RMA_PY;
+    if (P && !P.failed()) {
+      try {
+        say(t("產生含圖表的 Excel（第一次要等瀏覽器版 Python 準備好）…"));
+        const spec = await makeSpec();
+        const r = await P.build(spec, spec.name);
+        b64Download(r.data, spec.name); say(t("完成"));
+        return;
+      } catch (err) { say(tf("含圖表的 Excel 產生失敗（{0}），改匯出只有表格的檔案。", err.message)); }
+    } else say(t("瀏覽器版 Python 無法啟動，改匯出只有表格的檔案。"));
+    await fallback();
+  }
+  window.RMA_XLSX = { run: xlsxCharts, XB, barChart, r2n, BLUE, ORANGE, GREEN, GREY, RED };
+  const kpiRows = (id) => [...document.querySelectorAll(`#${id} .kpi`)].map((k) => [k.querySelector(".k").textContent, k.querySelector(".v").textContent, (k.querySelector(".caption") || {}).textContent || ""]);
+  const graphRows = (list) => list.map((g) => { const a = g.v; return [g.label, r2n(a.cenMP), r2n(a.cenAMP), r2n(a.cte), r2n(a.oth), r2n(a.tot)]; });
+  const stackSpec = (title) => ({ type: "column", stacked: true, title, series: [{ col: 1, name: "Central MP", color: BLUE }, { col: 2, name: "Central After MP", color: ORANGE }, { col: 3, name: "CTE", color: GREEN }, { col: 4, name: "Others", color: GREY }], total: 5, total_name: "AAP PO To ODM" });
+  const GH = ["", "Central MP", "Central After MP", "CTE", "Others", "AAP PO To ODM"], GF = ["text", "money", "money", "money", "money", "money"];
+
+  async function poSpec() {
+    const R = result, P = R.period, tot = P.v.tot || 0, sh = (a) => (tot ? a / tot : 0);
+    const yr = R.graph.filter((g) => g.kind === "year" || g.kind === "ytd"), avgq = R.graph.filter((g) => g.kind === "avgq").slice(-2),
+      qs = R.graph.filter((g) => g.kind === "q"), ms = R.graph.filter((g) => g.kind === "m").slice(-4), ws = R.graph.filter((g) => g.kind === "w");
+    const blocks = [
+      XB("AAP PO to ODM: Yearly Total", GH, graphRows(yr), GF, { chart: stackSpec("AAP PO to ODM: Yearly Total") }),
+      XB("AAP PO to ODM: Quarterly and Monthly", GH, graphRows([...avgq, ...qs, ...ms]), GF, { chart: stackSpec("AAP PO to ODM: Quarterly and Monthly") }),
+    ];
+    if (ws.length) blocks.push(XB("AAP PO to ODM: Weekly", GH, graphRows(ws), GF, { chart: stackSpec("AAP PO to ODM: Weekly") }));
+    blocks.push(XB("PO Graph", ["", ...R.cols], R.graph.map((g) => { const a = g.v; return [g.label, ...[a.mboMP, a.mboAMP, a.lcmMP, a.lcmAMP, a.mbo, a.lcm, a.cen, a.cte, a.oth, a.tot].map(r2n), a.ctePct, a.cenPct]; }),
+      ["text", ...Array(10).fill("money"), "pct", "pct"], { row_style: R.graph.map((g) => (g.from === P.from && g.to === P.to ? "sel" : g.kind === "year" || g.kind === "ytd" ? "total" : g.kind === "avgq" || g.kind === "avgm" ? "sub" : null)) }));
+    const per = `${P.label} (${P.from} – ${P.to})`;
+    const sup = R.sup;
+    blocks.push(XB(`${t("依供應商")}：${per}`, [t("供應商"), t("金額"), t("占比"), t("列數"), "Central", t("勾選")], sup.map((s) => [s.key, r2n(s.amt), sh(s.amt), s.lines, s.cen ? "Y" : "", SEL.has(s.key) ? "Y" : ""]),
+      ["text", "money", "pct", "int", "text", "text"], { row_style: sup.map((s) => (SEL.has(s.key) ? "sel" : null)),
+        chart: barChart(`Top ${Math.min(15, sup.length)} Suppliers: ${P.label}`, [{ col: 1, name: "Amount", points: sup.slice(0, 15).map((s) => (s.cen ? BLUE : GREY)) }], { rows: 15 }) }));
+    const picked = sup.filter((s) => SEL.has(s.key));
+    if (picked.length) blocks.push(XB(`${t("勾選的供應商")}：${per}`, [t("供應商"), t("金額"), t("占比"), t("列數")], picked.map((s) => [s.key, r2n(s.amt), sh(s.amt), s.lines]).concat([[t("合計"), r2n(picked.reduce((a, s) => a + s.amt, 0)), sh(picked.reduce((a, s) => a + s.amt, 0)), picked.reduce((a, s) => a + s.lines, 0)]]),
+      ["text", "money", "pct", "int"], { row_style: [...picked.map(() => null), "total"], chart: barChart(`Selected Suppliers: ${P.label}`, [{ col: 1, name: "Amount", points: picked.map((s) => (s.cen ? BLUE : GREY)) }]) }));
+    if (R.proj) blocks.push(XB(`${t("依專案")}：${per}`, [t("專案"), t("金額"), t("占比"), t("列數"), t("主要供應商")], R.proj.map((s) => [s.key || t("查無專案"), r2n(s.amt), sh(s.amt), s.lines, s.mainSup]),
+      ["text", "money", "pct", "int", "text"], { chart: barChart(`Top 10 Projects: ${P.label}`, [{ col: 1, name: "Amount", points: R.proj.slice(0, 10).map((s) => (s.key ? BLUE : GREY)) }], { rows: 10 }) }));
+    blocks.push(XB(`${t("依 PO-Type")}：${per}`, ["PO-Type", t("階段"), t("金額"), t("占比"), t("列數")], R.sub.map((s) => [s.key, s.cat, r2n(s.amt), sh(s.amt), s.lines]),
+      ["text", "text", "money", "pct", "int"], { chart: barChart(`PO Amount by PO-Type: ${P.label}`, [{ col: 2, name: "Amount", points: R.sub.map((s) => STAGE_HEX[s.cat] || GREY) }]) }));
+    blocks.push(XB(`${t("前 15 大料號")}：${per}`, [t("料號"), t("金額"), t("占比"), t("數量"), t("說明"), t("專案"), t("供應商")], R.parts.map((p) => [p.key, r2n(p.amt), sh(p.amt), p.qty, p.desc, p.proj || "", p.mainSup]),
+      ["text", "money", "pct", "int", "text", "text", "text"], { chart: barChart(`Top 15 Parts: ${P.label}`, [{ col: 1, name: "Amount" }]) }));
+    if (R.qp) {
+      const Q = R.qp; let cum = 0;
+      blocks.push(XB(`Q_Project ${Q.label}（${Q.from} – ${Q.to}）`, [t("專案"), t("金額"), t("占該季"), t("累計占比"), t("料號數"), t("列數"), t("主要供應商")],
+        Q.top.map((p) => { cum += p.amt; return [p.key, r2n(p.amt), Q.total ? p.amt / Q.total : 0, Q.total ? cum / Q.total : 0, p.nParts, p.lines, p.mainSup]; })
+          .concat([[tf("其他 {0} 個專案", Q.restN), r2n(Q.rest), Q.total ? Q.rest / Q.total : 0], [t("查無專案"), r2n(Q.missing), Q.total ? Q.missing / Q.total : 0], [t("合計"), r2n(Q.total), 1]]),
+        ["text", "money", "pct", "pct", "int", "int", "text"], { row_style: [...Q.top.map(() => null), "sub", "sub", "total"], chart: barChart(`Q_Project ${Q.label}: Top 6 Projects`, [{ col: 1, name: "Amount" }], { rows: Q.top.length }) }));
+    }
+    if (R.cmp && R.cmp.length) {
+      const c = [...R.cmp].sort((a, b) => Math.abs(b.mine - b.master) - Math.abs(a.mine - a.master));
+      blocks.push(XB(t("與主檔 PO Graph 核對"), [t("列名"), t("差異"), `AAP PO To ODM ${t("重算")}`, t("主檔"), `CTE ${t("重算")}`, `CTE ${t("主檔")}`, `Central ${t("重算")}`, `Central ${t("主檔")}`],
+        c.map((x) => [x.label, r2n(x.mine - x.master), r2n(x.mine), r2n(x.master), r2n(x.mineCte), r2n(x.masterCte), r2n(x.mineCen), r2n(x.masterCen)]), ["text", ...Array(7).fill("money")],
+        { cells: c.map((x, i) => [i, 1, Math.abs(x.mine - x.master) >= 1 ? "high" : "low"]), chart: barChart("Recalculated minus Master", [{ col: 1, name: "Difference", points: c.map((x) => (x.mine - x.master > 0 ? BLUE : ORANGE)) }]) }));
+    }
+    blocks.push(XB(t("資料檢查"), [t("說明")], R.checks.map((c) => [tf(c.key, ...c.args)]), ["text"]));
+    const detail = await call("detail", { kind: "po" });
+    return { name: `AAP_PO_to_ODM_${R.to}.xlsx`, sheets: [{ name: "AAP PO to ODM", title: `AAP PO to ODM（${R.from} – ${R.to}）`, kpis: kpiRows("poa-kpis"), blocks }], detail };
+  }
+
+  async function rzSpec() {
+    const R = rzResult, P = R.period, NS = R.NS, LY = R.LY, CY = R.CY, lyAvg = LY ? LY.avg : null;
+    const cyMonths = R.months.filter((m) => m.key.slice(0, 4) === String(R.cy));
+    const blocks = [];
+    blocks.push(XB(`PO Raised Amount: ${R.cy} Monthly`, [t("月"), t("金額"), `${R.ly} ${t("月平均")}`, `${R.cy} ${t("月平均")}`], cyMonths.map((m) => [rzLabel(m.key), r2n(m.tot), r2n(lyAvg), r2n(CY ? CY.avg : null)]),
+      ["text", "money", "money", "money"], { cells: cyMonths.map((m, i) => [i, 1, lyAvg && m.tot > lyAvg ? "high" : null]).filter((x) => x[2]),
+        chart: { type: "column", title: `PO Raised Amount: ${R.cy} Monthly`, series: [{ col: 1, name: `${R.cy}`, points: cyMonths.map((m) => (lyAvg && m.tot > lyAvg ? RED : BLUE)) }], lines: [{ col: 2, name: `${R.ly} monthly avg`, color: RED }, { col: 3, name: `${R.cy} monthly avg`, color: NAVY }] } }));
+    // by NS 矩陣
+    const mrows = [], mstyle = [], mcells = [];
+    for (const y of R.years) if (y.y === R.ly) { mrows.push([`${y.y} TTL`, ...NS.map((n) => r2n(y.ns[n] || 0)), r2n(y.tot)]); mstyle.push("total"); mrows.push([`${y.y} Monthly Average`, ...NS.map((n) => r2n(y.nsAvg[n] || 0)), r2n(y.avg)]); mstyle.push("sub"); }
+    for (const m of cyMonths) {
+      const i = mrows.length, cur = P.isMonth && P.monthKey === m.key;
+      mrows.push([rzLabel(m.key), ...NS.map((n) => r2n(m.ns[n] || 0)), r2n(m.tot)]); mstyle.push(cur ? "cur" : null);
+      NS.forEach((n, j) => { if (LY && (m.ns[n] || 0) > (LY.nsAvg[n] || 0)) mcells.push([i, j + 1, "high"]); });
+      if (lyAvg && m.tot > lyAvg) mcells.push([i, NS.length + 1, "high"]);
+    }
+    if (CY) { const cyNs = {}; for (const m of cyMonths) for (const [k, v] of Object.entries(m.ns)) cyNs[k] = (cyNs[k] || 0) + v;
+      mrows.push([`${R.cy} TTL`, ...NS.map((n) => r2n(cyNs[n] || 0)), r2n(CY.tot)]); mstyle.push("total"); mrows.push([`${R.cy} Monthly Average`, ...NS.map((n) => r2n((cyNs[n] || 0) / CY.n)), r2n(CY.avg)]); mstyle.push("sub"); }
+    for (const w of R.weeks) { mrows.push([w.label, ...NS.map((n) => r2n(w.ns[n] || 0)), r2n(w.tot)]); mstyle.push(!P.isMonth && P.from === w.from && P.to === w.to ? "cur" : null); }
+    blocks.push(XB("by NS", ["", ...NS, "Total"], mrows, ["text", ...NS.map(() => "money"), "money"], { row_style: mstyle, cells: mcells }));
+    const nl = [...R.nsRows].sort((a, b) => b.amt - a.amt);
+    blocks.push(XB(`${t("各 NS：本期與去年月平均比較，及原因")}：${P.label}`, ["NS", t("金額"), t("去年月平均"), t("差異"), t("差異率"), t("最高專案"), t("最高 Subject"), t("最高訂單")],
+      nl.map((x) => [x.ns, r2n(x.amt), r2n(x.lyAvg), r2n(x.diff), x.rate, x.topProj ? `${x.topProj[0]} ${mk(x.topProj[1])}` : "", x.topSubj ? `${x.topSubj[0]} ${mk(x.topSubj[1])}` : "", x.topOrder ? `${x.topOrder[0]} ${mk(x.topOrder[1])}` : ""]),
+      ["text", "money", "money", "money", "pct", "text", "text", "text"], { row_style: nl.map((x) => (x.high ? "high" : null)),
+        chart: barChart(`NS Orders: ${P.label}` + (P.isMonth ? " vs Last Year's Monthly Average" : ""), [{ col: 1, name: P.label, points: nl.map((x) => (x.high ? RED : BLUE)) }].concat(P.isMonth ? [{ col: 2, name: `${R.ly} monthly avg`, color: GREY, labels: false }] : []), { legend: true }) }));
+    const tl = [...R.typeRows].sort((a, b) => b.amt - a.amt);
+    blocks.push(XB(`by PO-Type：${P.label}`, ["PO Type", t("金額"), `${R.ly} ${t("月平均")}`, `${R.cy} ${t("月平均")}`, "Difference Rate", "Remark"],
+      tl.map((x) => [x.type, r2n(x.amt), r2n(x.lyAvg), r2n(x.cyAvg), P.isMonth ? x.rate : null, x.topSubj ? `${x.topSubj[0]}  ${mk(x.topSubj[1])}` : ""]),
+      ["text", "money", "money", "money", "pct", "text"], { row_style: tl.map((x) => (x.high ? "high" : null)),
+        chart: barChart(`PO Raised Amount by PO Type: ${P.label}`, [{ col: 1, name: P.label, points: tl.map((x) => (x.high ? RED : BLUE)) }].concat(P.isMonth ? [{ col: 2, name: `${R.ly} monthly avg`, color: GREY, labels: false }] : []), { legend: true }) }));
+    const types = [...new Set([...tl.map((x) => x.type), ...cyMonths.flatMap((m) => Object.keys(m.type))])];
+    const tcells = [];
+    types.forEach((ty, i) => cyMonths.forEach((m, j) => { if (LY && (m.type[ty] || 0) > (LY.typeAvg[ty] || 0)) tcells.push([i, j + 2, "high"]); }));
+    blocks.push(XB(t("by PO-Type：今年各月"), ["PO Type", `${R.ly} ${t("月平均")}`, ...cyMonths.map((m) => rzLabel(m.key)), `${R.cy} ${t("月平均")}`],
+      types.map((ty) => [ty, r2n(LY ? LY.typeAvg[ty] || 0 : null), ...cyMonths.map((m) => r2n(m.type[ty] || 0)), r2n(CY ? cyMonths.reduce((s, m) => s + (m.type[ty] || 0), 0) / CY.n : null)]),
+      ["text", "money", ...cyMonths.map(() => "money"), "money"], { cells: tcells }));
+    blocks.push(XB(`${t("金額最高的訂單（前 20）")}：${P.label}`, [t("訂單號"), t("金額"), "NS", t("下單日"), "Subject", "PO Type", t("列數")], R.orders.map((o) => [o.key, r2n(o.amt), o.ns, o.date, o.subject, o.type, o.lines]),
+      ["text", "money", "text", "text", "text", "text", "int"], { chart: barChart(`Top ${R.orders.length} Orders: ${P.label}`, [{ col: 1, name: "Amount" }]) }));
+    blocks.push(XB(`${t("金額最高的 Subject（前 15）")}：${P.label}`, ["Subject", t("金額"), "PO Type", t("列數")], R.subjects.map((o) => [o.key, r2n(o.amt), o.type, o.lines]),
+      ["text", "money", "text", "int"], { chart: barChart(`Top ${R.subjects.length} Subjects: ${P.label}`, [{ col: 1, name: "Amount" }]) }));
+    blocks.push(XB(`${t("金額最高的料號（前 15）")}：${P.label}`, [t("料號"), t("金額"), t("數量"), t("說明"), t("專案")], R.parts.map((o) => [o.key, r2n(o.amt), o.qty, o.desc, o.proj || ""]),
+      ["text", "money", "int", "text", "text"], { chart: barChart(`Top ${R.parts.length} Parts: ${P.label}`, [{ col: 1, name: "Amount" }]) }));
+    if (R.qp) {
+      const Q = R.qp;
+      blocks.push(XB(`Q_Project ${Q.label}（${Q.from} – ${Q.to}）`, [t("專案"), t("專用料"), t("共用料"), t("合計"), t("最高的 NS")], Q.top.map((x) => [x.proj, r2n(x.ded), r2n(x.com), r2n(x.tot), x.maxNs ? `${x.maxNs[0]}, ${mk(x.maxNs[1])}` : ""]),
+        ["text", "money", "money", "money", "text"], { chart: { type: "bar", stacked: true, title: `Q_Project ${Q.label}: Top 6 Projects`, series: [{ col: 1, name: "Dedicated parts", color: BLUE }, { col: 2, name: "Common parts", color: GREY }] } }));
+      const qcells = []; Q.top.forEach((x, i) => { const j = x.maxNs ? NS.indexOf(x.maxNs[0]) : -1; if (j >= 0) qcells.push([i, j + 1, "high"]); });
+      blocks.push(XB(t("前 6 大專案：各 NS 的專用料金額（每個專案最高的 NS 標紅）"), [t("專案"), ...NS, t("合計")], Q.top.map((x) => [x.proj, ...NS.map((n) => r2n(x.byNs[n] || 0)), r2n(x.ded)]), ["text", ...NS.map(() => "money"), "money"], { cells: qcells }));
+    }
+    blocks.push(XB(t("資料檢查"), [t("說明")], R.checks.map((c) => [tf(c.key, ...c.args)]), ["text"]));
+    const detail = await call("detail", { kind: "raised" });
+    return { name: `PO_Raised_Amount_${R.to}.xlsx`, sheets: [{ name: "PO Raised Amount", title: `PO Raised Amount（${P.label}：${P.from} – ${P.to}）`, kpis: kpiRows("rz-kpis"), blocks }], detail };
+  }
+
+  async function ppcSpec() {
+    const R = ppcResult, C = R.C, L = R.L;
+    const tl = [...R.table].sort((a, b) => (b.cur ? b.cur.ppcReq || 0 : 0) - (a.cur ? a.cur.ppcReq || 0 : 0));
+    const blocks = [];
+    blocks.push(XB(t("各 NS：今年與去年比較"), ["NS", `PPC Req ${R.ly}`, `PPC Req ${R.cy}`, t("變化"), `PPC Incident ${R.ly}`, `PPC Incident ${R.cy}`, t("變化"), `M/${R.ly} AVG`, t("判斷")],
+      tl.map((x) => [x.ns, x.last ? r2n(x.last.ppcReq) : null, x.cur ? r2n(x.cur.ppcReq) : null, x.ppcReqChg, x.last ? r2n(x.last.ppc) : null, x.cur ? r2n(x.cur.ppc) : null, x.ppcChg, x.mAvg, TREND[x.trend] ? t(TREND[x.trend]) : ""]),
+      ["text", "dec2", "dec2", "pct", "dec2", "dec2", "pct", "pct", "text"], {
+        cells: tl.flatMap((x, i) => [[i, 3, x.ppcReqChg > 0 ? "high" : "low"], [i, 6, x.ppcChg > 0 ? "high" : "low"], [i, 7, x.mAvg > 0 ? "high" : "low"]]),
+        chart: barChart(`Part Per Case (Case Require Part): ${R.cy} vs ${R.ly}`, [{ col: 2, name: String(R.cy), points: tl.map((x) => (x.ppcReqChg > 0 ? RED : BLUE)) }, { col: 1, name: String(R.ly), color: GREY }], { fmt: "dec2", legend: true }) }));
+    const ml = [...R.table].filter((x) => x.mAvg != null).sort((a, b) => b.mAvg - a.mAvg);
+    blocks.push(XB(`Monthly Average Cases Closed: ${R.cy} vs ${R.ly}`, ["NS", `M/${R.ly} AVG`], ml.map((x) => [x.ns, x.mAvg]), ["text", "pct"],
+      { cells: ml.map((x, i) => [i, 1, x.mAvg > 0 ? "high" : "low"]), chart: barChart(`Monthly Average Cases Closed: ${R.cy} vs ${R.ly}`, [{ col: 1, name: "Change", points: ml.map((x) => (x.mAvg > 0 ? RED : "#2E8B57")) }], { fmt: "pct" }) }));
+    const srows = [], sst = [], scells = [];
+    for (const x of R.table) x.rows.forEach((r, i) => { const k = srows.length; srows.push([i === 0 ? x.ns : "", r.y, r.parts, r.cases, r2n(r.ppc), r.partsReq, r.casesReq, r2n(r.ppcReq), r.y === R.cy ? x.mAvg : null]); sst.push(r.y === R.cy ? "sel" : null); if (r.y === R.cy && x.mAvg != null) scells.push([k, 8, x.mAvg > 0 ? "high" : "low"]); });
+    blocks.push(XB("Summary", ["NS", "Year", "Total Part Used", "Total Case Closed (Incident)", "Part Per Case (Incident)", "Total Part Used", "Total Case Closed (Case Require Part)", "Part Per Case (Case Require Part)", `M/${R.ly} AVG`],
+      srows, ["text", "int", "int", "int", "dec2", "int", "int", "dec2", "pct"], { row_style: sst, cells: scells }));
+    blocks.push(XB(t("全部 NS 合計：各年"), ["Year", "PPC Req", "PPC Incident", "Total Part Used", "Total Case Closed", "Case Require Part"], R.totals.map((x) => [String(x.y), r2n(x.ppcReq), r2n(x.ppc), x.parts, x.cases, x.casesReq]),
+      ["text", "dec2", "dec2", "int", "int", "int"], { chart: { type: "column", title: "Part Per Case (Case Require Part): All NS by Year", fmt: "dec2", series: [{ col: 1, name: "PPC Req", points: R.totals.map((x) => (x.y === R.cy ? RED : BLUE)) }] } }));
+    if (R.monthly.length) blocks.push(XB(t("今年各月"), [t("月"), "PPC Req", `PPC Req ${R.ly}`, "Total Case Closed", "Case Require Part"],
+      R.monthly.map((m) => [m.label, m.casesReq ? r2n(m.partsReq / m.casesReq) : null, r2n(L.ppcReq), m.cases, m.casesReq]), ["text", "dec2", "dec2", "int", "int"],
+      { chart: { type: "column", title: `Part Per Case (Case Require Part): ${R.cy} by Month`, fmt: "dec2", series: [{ col: 1, name: String(R.cy), color: BLUE }], lines: [{ col: 2, name: `${R.ly}`, color: RED }] } }));
+    blocks.push(XB(t("資料檢查"), [t("說明")], R.checks.map((c) => [tf(c.key, ...c.args)]), ["text"]));
+    return { name: `AIO_Part_Per_Case_${R.cy}.xlsx`, sheets: [{ name: "Part Per Case", title: `AIO Part Per Case ${R.cy}`, kpis: kpiRows("ppc-kpis"), blocks }] };
+  }
+  $("poa-xlsx").addEventListener("click", () => { if (result) xlsxCharts(poSpec, exportPoPlain); });
+  $("rz-xlsx").addEventListener("click", () => { if (rzResult) xlsxCharts(rzSpec, exportRzPlain); });
+  $("ppc-xlsx").addEventListener("click", () => { if (ppcResult) xlsxCharts(ppcSpec, exportPpcPlain); });
 
   // 語言切換：app.js 改完 localStorage 後再套用
   const ls = $("lang-sel");

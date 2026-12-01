@@ -90,6 +90,7 @@ self.onmessage = async (ev) => {
     else if (cmd === "compute") result = compute(args);
     else if (cmd === "raised") result = computeRaised(args);
     else if (cmd === "ppc") result = computePpc(args);
+    else if (cmd === "detail") result = detailRows(args);
     else if (cmd === "export") result = exportXlsx(args);
     else throw new Error("unknown command " + cmd);
     self.postMessage({ id, ok: true, result }, result && result.buf ? [result.buf] : []);
@@ -1107,4 +1108,22 @@ function computePpc({ rules }) {
   if (H) checks.push({ level: "info", key: "ppc_hist", args: [H.name, H.hist.sheet] }); else checks.push({ level: "warn", key: "ppc_nohist", args: [] });
   if (rising.length >= Math.ceil(table.length / 2)) checks.push({ level: "warn", key: "ppc_many", args: [rising.length, table.length] });
   return { NS, years, cy, ly, nMonths, table, totals, C, L, monthly, checks, ps: psCount };
+}
+
+/* 匯出用的明細（含圖表的 Excel 由主畫面交給瀏覽器版 Python 寫）：PO 明細或 Raised Amount 的 raw data */
+function detailRows({ kind }) {
+  if (kind === "raised") {
+    const aoa = raisedDetail(); if (!aoa) return null;
+    return { name: "raw data", head: aoa[0], rows: aoa.slice(1), fmt: ["text", "text", "text", "text", "text", "text", "text", "text", "text", "int", "money", "money", "text", "text", "text", "text", "text"] };
+  }
+  if (!S.po) return null;
+  const crit = S.crit && S.crit.map;
+  const head = ["POOrderDate", "PONbr", "LineItem", "PartNo", "SupplierName", "SubType", "Warehouse", "POStatus", "Category", "Central", "Part Rank", "Topmost PN", "Project", "Total PO Cost"];
+  const rows = [...S.po.rows].sort((a, b) => a.day - b.day || (a.po < b.po ? -1 : 1)).map((r) => {
+    const c = crit && crit.get(r.part);
+    const top = c && c.top ? c.top : r.part;
+    const proj = crit ? (c && c.proj) || (c && c.top && crit.get(c.top) && crit.get(c.top).proj) || "" : "";
+    return [iso(r.day), r.po, r.line, r.part, r.sup, r.sub, r.wh, r.status, r.cat, r.cen ? "Y" : "", r.grp || r.rank, top, proj, Math.round(r.amt * 100) / 100];
+  });
+  return { name: "PO detail", head, rows, fmt: ["text", "text", "text", "text", "text", "text", "text", "text", "text", "text", "text", "text", "text", "money"] };
 }
