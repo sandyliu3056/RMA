@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-12-01b";
+  const V = "2026-12-01c";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
@@ -41,6 +41,8 @@
     "依 NS": "By NS", "依 Subject": "By subject", "依 Order Type": "By order type", "依 Item Type": "By item type",
     "請先選 Supplier PO 明細檔": "Pick the Supplier PO detail file first",
     "週": "Weeks", "月": "Months", "季": "Quarters", "年": "Years",
+    "還缺 Supplier PO 明細，報表才會產生：請匯入 PAP PO Amount 主檔（含 Supplier PO order details 工作表），或系統的 Supplier PO Detail Report。":
+      "The Supplier PO detail is still missing, so no report yet: import the PAP PO Amount master (with the Supplier PO order details sheet) or the system's Supplier PO Detail Report.",
     "全選": "Select all", "全部取消": "Clear selection", "只選 Central": "Central only", "只顯示勾選的": "Show selected only",
     "勾選要看的供應商：表格列出每一家的金額與占期間總額的比例，圖表顯示勾選的供應商（沒有勾選時顯示前 15 家）；勾選結果會記住。":
       "Tick the suppliers you want: the table lists every supplier's amount and share of the period; the chart shows the ticked ones (the top 15 when none is ticked). Your selection is remembered.",
@@ -247,6 +249,7 @@
     renderImports();
     if (ST.po) fillPeriods(ST.po.periods, !!result);
     else { result = null; $("poa-result").style.display = "none"; $("poa-period").innerHTML = ""; }
+    $("poa-need").style.display = ST.po || !ST.imports.length ? "none" : "";
     setBusy(busy);
   }
   function renderImports() {

@@ -575,6 +575,7 @@
     </div>
     <div class="caption" data-p="可一次選多個檔案或直接拖進來，Excel、CSV、TXT 都可以；系統依欄位自動辨識：Supplier PO 明細（HUB 向供應商下的 PO 明細，主檔的 Supplier PO order details 工作表或系統的 Supplier PO Detail Report）、AAP Critical Report、Customer Order Details（NS 向 HUB 下的訂單）。">可一次選多個檔案或直接拖進來，Excel、CSV、TXT 都可以；系統依欄位自動辨識：Supplier PO 明細（HUB 向供應商下的 PO 明細，主檔的 Supplier PO order details 工作表或系統的 Supplier PO Detail Report）、AAP Critical Report、Customer Order Details（NS 向 HUB 下的訂單）。</div>
     <div class="caption" data-p="匯入的資料存在這台電腦的瀏覽器裡（不會上傳），下次開啟自動載入。同一份檔案不會重複匯入；同一 PO＋LineItem＋料號只算一次，以資料日期較新的匯入為準；Critical Report 只保留最新一份。傳錯的檔案在下方按「刪除」即可。">匯入的資料存在這台電腦的瀏覽器裡（不會上傳），下次開啟自動載入。同一份檔案不會重複匯入；同一 PO＋LineItem＋料號只算一次，以資料日期較新的匯入為準；Critical Report 只保留最新一份。傳錯的檔案在下方按「刪除」即可。</div>
+    <ul class="inv-checks" id="poa-need" style="display:none"><li class="inv-warn"><span>⚠</span> <span data-p="還缺 Supplier PO 明細，報表才會產生：請匯入 PAP PO Amount 主檔（含 Supplier PO order details 工作表），或系統的 Supplier PO Detail Report。">還缺 Supplier PO 明細，報表才會產生：請匯入 PAP PO Amount 主檔（含 Supplier PO order details 工作表），或系統的 Supplier PO Detail Report。</span></li></ul>
     <ul class="inv-checks" id="poa-log"></ul>
     <div id="poa-imp-wrap" style="display:none">
       <div class="row" style="justify-content:space-between;align-items:center;margin:12px 0 6px"><span class="section" style="margin:0" data-p="已匯入的資料">已匯入的資料</span><button class="btn sm" id="poa-clear" data-p="全部清除">全部清除</button></div>
@@ -724,6 +725,6 @@
 <!-- 庫存報告分頁；?v= 與 inventory.js 內的 V 一致 -->
 <script src="inventory.js?v=2026-12-01a"></script>
 <!-- 採購報表分頁；?v= 與 po_report.js 內的 V 一致 -->
-<script src="po_report.js?v=2026-12-01b"></script>
+<script src="po_report.js?v=2026-12-01c"></script>
 </body>
 </html>
