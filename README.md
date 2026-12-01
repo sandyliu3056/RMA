@@ -143,7 +143,7 @@ openpyxl、python-pptx 等純 Python 套件放在 `wheels/`，網頁自己載入
 - 檔案：auto mail 的 `AAP_Inventory_CSS_Inventory`（必填）、`PLS_Picklist`、`PLS_Stock`；主檔 `Stock Holding by Ageing`（選填，只讀「include … with TBG」工作表）。主檔是上個月的就算本月比上月；是同一個月的就逐一核對各 NS 金額。
 - 規則：AAP 不含 AKC、ABD；只算 Good、FG、Defective；舊庫存＝服務起始年在「資料年份 − 5」（含）以前（2026 年 → 2021 年以前）；open picklist 另外排除 RO、Others，FOC 不計金額，SubType 與料號開頭（NB.／6M.）依 Mapping (3) 分類；PLS Stock 倉別依檔案內的 Mapping (3)，HUB DR 歸入 Central。
 - 數字一律從明細（View）加總，不用檔案裡的樞紐（auto mail 附檔的樞紐快取常常是舊的）。
-- 畫面：KPI、資料檢查、各 NS（含季底、去年底、年度目標、舊庫存目標與還要減）、庫齡分布、本月比上月、依倉別、依倉性質、舊庫存前 20 料號、Feili（Hold、Central、CTE、open picklist）；「匯出 Excel」下載全部表格。
+- 畫面（與採購報表相同的呈現：每段圖＋表、圖表英文、沒有外框與格線；表格金額 `$` 兩位小數、百分比兩位小數，KPI 與圖表用 $M／$K）：KPI、資料檢查、各 NS（可勾選 NS 看合計與占比，勾選會記住；圖中直線是年度目標與舊庫存目標，超過標紅）、庫齡分布、本月比上月、依倉別、依倉性質、舊庫存前 20 料號、Feili（Hold、Central、CTE、open picklist）；「匯出 Excel」下載全部表格（`$#,##0.00`、`0.00%`）。
 - 本機測試若連不到 SheetJS 的 CDN，可在 `config.local.js` 設定 `xlsxUrl`。
 
 ## 採購報表分頁（AAP PO to ODM）

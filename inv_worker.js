@@ -334,7 +334,7 @@ function compute({ month }) {
     files: { css: S.css.name, pick: S.pick && S.pick.name, stock: S.stock && S.stock.name, master: M && M.name },
   };
 }
-function fmt0(v) { return Math.round(v).toLocaleString("en-US"); }
+function fmt0(v) { return (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
 // ------------------------------------------------------------ 匯出 Excel
 function exportXlsx({ sheets, name }) {
@@ -342,8 +342,11 @@ function exportXlsx({ sheets, name }) {
   for (const s of sheets) {
     const ws = XLSX.utils.aoa_to_sheet(s.rows);
     ws["!cols"] = (s.rows[0] || []).map((h, i) => ({ wch: Math.max(10, ...s.rows.slice(0, 60).map((r) => String(r[i] == null ? "" : r[i]).length + 2)) }));
+    // 金額 $ 兩位小數、百分比兩位小數（與採購報表相同）
+    if (s.pctCols) for (let r = 1; r < s.rows.length; r++) for (const c of s.pctCols) { const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell && typeof cell.v === "number") cell.z = "0.00%"; }
+    if (s.numCols) for (let r = 1; r < s.rows.length; r++) for (const c of s.numCols) { const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell && typeof cell.v === "number") cell.z = "$#,##0.00"; }
     XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
   }
-  const out = XLSX.write(wb, { type: "array", bookType: "xlsx" });
+  const out = XLSX.write(wb, { type: "array", bookType: "xlsx", compression: true });
   return { buf: out.buffer || out, name };
 }

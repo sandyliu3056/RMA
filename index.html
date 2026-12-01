@@ -266,6 +266,10 @@
   #tab-poa #rz-nsmat td, #tab-poa #rz-typemat td, #tab-poa #rz-qp-ns td, #tab-poa #rz-ns td:first-child, #tab-poa #rz-orders td:first-child,
   #tab-poa #rz-parts td:first-child, #tab-poa #rz-type td:first-child, #tab-poa #rz-qp td:nth-child(2) { white-space:nowrap; overflow-wrap:normal; }
   /* 圖表不要外框與格線 */
+  #tab-inv .chart { border:0; background:transparent; padding:6px 0; }
+  #tab-inv .poa-block td:not(.num) { white-space:normal; overflow-wrap:anywhere; }
+  #tab-inv .poa-block td.num { white-space:nowrap; }
+  #tab-inv #inv-ns td, #tab-inv #inv-top td:nth-child(-n+3), #tab-inv #inv-age-t td, #tab-inv #inv-mom-t td { white-space:nowrap; overflow-wrap:normal; }
   #tab-poa .chart { border:0; background:transparent; padding:6px 0; }
   .poa-block { border-top:1px dashed var(--line); margin-top:14px; padding-top:2px; }
   .poa-period-title { font-size:1.12rem; margin-top:22px; }
@@ -565,22 +569,43 @@
       <div class="kpis" id="inv-kpis"></div>
       <div class="section" data-i="資料檢查">資料檢查</div>
       <ul class="inv-checks" id="inv-checks"></ul>
-      <div class="section" data-i="各 NS 庫存">各 NS 庫存</div>
-      <div id="inv-ns"></div>
-      <div class="two" style="margin-top:12px">
-        <div class="hbars" id="inv-age"></div>
-        <div class="hbars" id="inv-mom"></div>
-      </div>
-      <div class="two">
-        <div><div class="section" data-i="依倉別">依倉別</div><div id="inv-wh"></div></div>
-        <div><div class="section" data-i="依倉性質">依倉性質</div><div id="inv-nat"></div>
-          <div class="section" data-i="舊庫存前 20 料號">舊庫存前 20 料號</div><div class="caption" id="inv-top-note"></div><div id="inv-top"></div></div>
-      </div>
-      <div id="inv-feili-wrap">
-        <div class="two">
-          <div><div class="section" data-i="Feili（HUB）">Feili（HUB）</div><div id="inv-feili"></div></div>
-          <div><div class="section" data-i="Open picklist 依 NS">Open picklist 依 NS</div><div id="inv-pickns"></div></div>
+      <div class="poa-block wide">
+        <div class="section" data-i="各 NS 庫存">各 NS 庫存</div>
+        <div class="caption" data-i="勾選要看的 NS：表格列出每個 NS 的金額與占 AAP 庫存的比例，圖表只顯示勾選的 NS（沒有勾選時顯示全部）；勾選結果會記住。圖中的直線是年度目標或舊庫存目標，超過的標紅。">勾選要看的 NS：表格列出每個 NS 的金額與占 AAP 庫存的比例，圖表只顯示勾選的 NS（沒有勾選時顯示全部）；勾選結果會記住。圖中的直線是年度目標或舊庫存目標，超過的標紅。</div>
+        <div class="row poa-supbar">
+          <button class="btn sm" id="inv-ns-all" data-i="全選">全選</button>
+          <button class="btn sm" id="inv-ns-none" data-i="全部取消">全部取消</button>
+          <label class="inline"><input type="checkbox" id="inv-ns-only"><span data-i="只顯示勾選的">只顯示勾選的</span></label>
+          <span class="small" id="inv-ns-sum"></span>
         </div>
+        <div class="two"><div class="chart" id="inv-ns-ch"></div><div class="chart" id="inv-old-ch"></div></div>
+        <div id="inv-ns"></div>
+      </div>
+      <div class="poa-block">
+        <div class="section" data-i="庫齡分布">庫齡分布</div>
+        <div class="two"><div class="chart" id="inv-age"></div><div id="inv-age-t"></div></div>
+      </div>
+      <div class="poa-block" id="inv-mom-wrap">
+        <div class="section" data-i="本月比上月">本月比上月</div>
+        <div class="two"><div class="chart" id="inv-mom"></div><div id="inv-mom-t"></div></div>
+      </div>
+      <div class="poa-block">
+        <div class="section" data-i="依倉別">依倉別</div>
+        <div class="two"><div class="chart" id="inv-wh-ch"></div><div id="inv-wh"></div></div>
+      </div>
+      <div class="poa-block">
+        <div class="section" data-i="依倉性質">依倉性質</div>
+        <div class="two"><div class="chart" id="inv-nat-ch"></div><div id="inv-nat"></div></div>
+      </div>
+      <div class="poa-block">
+        <div class="section" data-i="舊庫存前 20 料號">舊庫存前 20 料號</div>
+        <div class="caption" id="inv-top-note"></div>
+        <div class="two"><div class="chart" id="inv-top-ch"></div><div id="inv-top"></div></div>
+      </div>
+      <div id="inv-feili-wrap" class="poa-block">
+        <div class="section" data-i="Feili（HUB）與 Open picklist">Feili（HUB）與 Open picklist</div>
+        <div class="two"><div class="chart" id="inv-feili-ch"></div><div id="inv-feili"></div></div>
+        <div class="two" style="margin-top:10px"><div class="chart" id="inv-pickns-ch"></div><div id="inv-pickns"></div></div>
       </div>
     </div>
   </section>
@@ -822,8 +847,8 @@
 <script src="db.js?v=2026-12-01a"></script>
 <script src="app.js?v=2026-12-01a"></script>
 <!-- 庫存報告分頁；?v= 與 inventory.js 內的 V 一致 -->
-<script src="inventory.js?v=2026-12-01b"></script>
+<script src="inventory.js?v=2026-12-01d"></script>
 <!-- 採購報表分頁；?v= 與 po_report.js 內的 V 一致 -->
-<script src="po_report.js?v=2026-12-01e"></script>
+<script src="po_report.js?v=2026-12-01g"></script>
 </body>
 </html>

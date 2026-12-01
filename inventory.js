@@ -5,12 +5,18 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-12-01b";
+  const V = "2026-12-01d";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
   const EN = {
     "庫存報告": "Inventory report",
+    "勾選 NS 可看合計與占比": "Tick NS to see their total and share", "已勾選 {0} 個 NS：{1}，占 AAP 庫存 {2}；舊庫存 {3}（占勾選 {4}）": "{0} NS selected: {1}, {2} of AAP inventory; aged stock {3} ({4} of the selection)",
+    "勾選合計（{0}）": "Selected ({0})", "全選": "Select all", "全部取消": "Clear selection", "只顯示勾選的": "Show selected only", "勾選": "Selected", "占舊庫存": "Share of aged",
+    "勾選要看的 NS：表格列出每個 NS 的金額與占 AAP 庫存的比例，圖表只顯示勾選的 NS（沒有勾選時顯示全部）；勾選結果會記住。圖中的直線是年度目標或舊庫存目標，超過的標紅。":
+      "Tick the NS you want: the table lists each NS's amount and share of AAP inventory; the charts show the ticked NS (all when none is ticked). Your selection is remembered. The marker in each bar is the 2026 target or the aged-stock target; bars above it are red.",
+    "庫齡分布": "Ageing mix", "本月比上月": "Change vs last month", "Feili（HUB）與 Open picklist": "Feili (HUB) and open picklist",
+
     "月底庫存報告（Stock Holding by Ageing）": "Month-end inventory report (Stock Holding by Ageing)",
     "CSS Inventory（必填）": "CSS Inventory (required)",
     "PLS Picklist（選填）": "PLS Picklist (optional)",
@@ -157,134 +163,167 @@
     finally { setBusy(false); }
   });
 
-  // ------------------------------------------------------------ 畫面
-  function kpis(items) {
-    return items.filter(Boolean).map(([k, v, sub, c]) => `<div class="kpi"><div class="k">${esc(k)}</div><div class="v ${c || ""}">${esc(v)}</div>${sub ? `<div class="caption">${esc(sub)}</div>` : ""}</div>`).join("");
-  }
-  function table(head, rows, opt) {
-    const o = opt || {};
-    return `<div class="tbl${o.tall ? " tall" : ""}"><table><thead><tr>${head.map((h, i) => `<th class="${o.num && o.num.includes(i) ? "num" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>` +
-      rows.map((r) => `<tr class="${r.cls || ""}">${r.cells.map((c, i) => `<td class="${o.num && o.num.includes(i) ? "num" : ""} ${c && c.c ? c.c : ""}">${c && c.h != null ? c.h : esc(c && c.v != null ? c.v : c)}</td>`).join("")}</tr>`).join("") +
-      `</tbody></table></div>`;
-  }
-  const C = (v, c) => ({ v, c });
-  const AGE_COLORS = ["#B5544C", "#E8A87C", "#C9B79C", "#9BC48A", "#5FA06A", "#2E7D4F"];
+  // ------------------------------------------------------------ 畫面（與採購報表同樣的呈現：每段圖＋表、可勾選 NS、表格 $ 兩位小數、百分比兩位小數、重點與圖表用 M／K）
+  const CH = () => window.RMA_CHARTS;
+  const SEL_KEY = "inv_ns_sel";
+  let SEL = new Set(); try { SEL = new Set(JSON.parse(localStorage.getItem(SEL_KEY)) || []); } catch (e) { /* 沒有存過 */ }
+  const saveSel = () => { try { localStorage.setItem(SEL_KEY, JSON.stringify([...SEL])); } catch (e) { /* 無法儲存 */ } };
+  let onlySel = false;
+  const AGE_PAL = ["#C0392B", "#ED7D31", "#F4B183", "#A9D18E", "#5B9BD5", "#1F4E9A"];
+  const NAT_COLOR = { Good: "#5B9BD5", FG: "#70AD47", Defective: "#C0392B" };
 
-  function render() {
+  function renderNs() {
     const R = result; if (!R) return;
+    const { hbar, table, usd, pct, spct, mk, esc } = CH();
     const prev = R.mode === "prev", chk = R.mode === "check";
-    const F = R.feili && R.feili.summary;
-    // KPI
-    $("inv-kpis").innerHTML = kpis([
-      [t("AAP 庫存") + " · " + R.month, m2(R.total)],
-      prev && R.prevTotal ? [t("比上月"), sgn(R.total - R.prevTotal), spct(R.total / R.prevTotal - 1), cls(R.total - R.prevTotal)] : null,
-      [t("舊庫存") + " · " + tf("{0} 年（含）以前", R.oldYear), m2(R.old), t("舊庫存占比") + " " + pct(R.oldPct)],
-      [t("不良品占比"), pct(R.defPct)],
-      R.targetTotal ? [t("超出年度目標"), spct(R.total / R.targetTotal - 1), m2(R.targetTotal), cls(R.total - R.targetTotal)] : null,
-      F ? [t("Feili 總庫存"), m2(F.total), F.hasPick ? "" : t("沒有選 PLS Picklist 檔")] : null,
-      F ? [t("AAP 含 Feili"), m2(R.total + F.total)] : null,
-    ]);
-
-    // 各 NS
-    const head = ["NS", t("本月")];
+    const all = R.nsTable;
+    const picked = all.filter((r) => SEL.has(r.ns));
+    const shown = onlySel && picked.length ? picked : all;
+    const pAmt = picked.reduce((s, r) => s + r.total, 0), pOld = picked.reduce((s, r) => s + r.old, 0);
+    $("inv-ns-sum").textContent = picked.length ? tf("已勾選 {0} 個 NS：{1}，占 AAP 庫存 {2}；舊庫存 {3}（占勾選 {4}）", picked.length, mk(pAmt), pct(R.total ? pAmt / R.total : 0), mk(pOld), pct(pAmt ? pOld / pAmt : 0)) : t("勾選 NS 可看合計與占比");
+    // 表
+    const head = ["", "NS", t("本月"), t("占比")];
     if (prev) head.push(t("上月"), t("增減"), t("增減%"));
     if (chk) head.push(t("主檔數字"), t("差異"));
     const hasQ = R.nsTable.some((r) => r.q);
     if (hasQ) head.push(t("季底"), t("比季底"));
     head.push(t("比去年底"), t("年度目標"), t("比目標"), t("舊庫存"), t("舊庫存占比"), t("舊庫存目標"), t("還要減"), t("匯率"));
-    const numIdx = head.map((_, i) => i).filter((i) => i > 0);
-    const rows = R.nsTable.map((r) => {
-      const cells = [r.ns, n0(r.total)];
-      if (prev) cells.push(n0(r.prev), C(sgn(r.prev != null ? r.total - r.prev : null), cls(r.total - (r.prev || r.total))), r.prev ? spct(r.total / r.prev - 1) : "");
-      if (chk) { const d = r.master != null ? r.total - r.master : null; cells.push(n0(r.master), C(d == null ? "" : Math.abs(d) < 1 ? "✔" : sgn(d), d != null && Math.abs(d) >= 1 ? "up" : "")); }
-      if (hasQ) cells.push(n0(r.q), C(r.q ? sgn(r.total - r.q) : "", r.q ? cls(r.total - r.q) : ""));
+    const C = (v, c) => ({ v, c });
+    const sg = (v) => (v == null || isNaN(v) ? "" : (v > 0 ? "+" : v < 0 ? "−" : "") + usd(Math.abs(v)));
+    const row = (r, cls) => {
+      const cells = [{ h: `<input type="checkbox" data-ns="${esc(r.ns)}"${SEL.has(r.ns) ? " checked" : ""} aria-label="${esc(r.ns)}">` }, r.ns, usd(r.total), pct(R.total ? r.total / R.total : 0)];
+      if (prev) cells.push(usd(r.prev), C(sg(r.prev != null ? r.total - r.prev : null), cls2(r.total - (r.prev || r.total))), r.prev ? spct(r.total / r.prev - 1) : "");
+      if (chk) { const d = r.master != null ? r.total - r.master : null; cells.push(usd(r.master), C(d == null ? "" : Math.abs(d) < 1 ? "✔" : sg(d), d != null && Math.abs(d) >= 1 ? "up" : "")); }
+      if (hasQ) cells.push(usd(r.q), C(r.q ? sg(r.total - r.q) : "", r.q ? cls2(r.total - r.q) : ""));
       const reduce = r.longTarget != null ? r.longTarget - r.old : null;
-      cells.push(r.dec ? spct(r.total / r.dec - 1) : "", n0(r.target), C(r.target ? spct(r.total / r.target - 1) : "", r.target && r.total > r.target ? "up" : ""),
-        n0(r.old), C(pct(r.oldPct), r.oldPct > 0.2 ? "up" : ""), n0(r.longTarget), C(reduce == null ? "" : sgn(reduce), reduce < 0 ? "up" : "down"), r.rate ? r.rate.toFixed(4) : "");
-      return { cells };
-    });
-    const sum = (k) => R.nsTable.reduce((s, r) => s + (r[k] || 0), 0);
-    const tr = ["AAP", n0(R.total)];
-    if (prev) tr.push(n0(R.prevTotal), sgn(R.total - R.prevTotal), spct(R.total / R.prevTotal - 1));
-    if (chk) { const d = R.total - sum("master"); tr.push(n0(sum("master")), Math.abs(d) < 1 ? "✔" : sgn(d)); }
-    if (hasQ) tr.push(n0(sum("q")), sgn(R.total - sum("q")));
-    const decT = sum("dec"), tgT = sum("target"), ltT = sum("longTarget");
-    tr.push(decT ? spct(R.total / decT - 1) : "", n0(tgT || null), tgT ? spct(R.total / tgT - 1) : "", n0(R.old), pct(R.oldPct), n0(ltT || null), ltT ? sgn(ltT - R.old) : "", "");
-    rows.push({ cls: "grp", cells: tr });
-    $("inv-ns").innerHTML = table(head, rows, { num: numIdx, tall: true });
+      cells.push(r.dec ? spct(r.total / r.dec - 1) : "", usd(r.target), C(r.target ? spct(r.total / r.target - 1) : "", r.target && r.total > r.target ? "up" : ""),
+        usd(r.old), C(pct(r.oldPct), r.oldPct > 0.2 ? "up" : ""), usd(r.longTarget), C(reduce == null ? "" : sg(reduce), reduce < 0 ? "up" : "down"), r.rate ? r.rate.toFixed(4) : "");
+      return { cls: (SEL.has(r.ns) ? "poa-sel " : "") + (cls || ""), cells };
+    };
+    const rows = shown.map((r) => row(r));
+    const sum = (list, k) => list.reduce((s, r) => s + (r[k] || 0), 0);
+    const totRow = (list, label) => {
+      const tot = sum(list, "total"), old = sum(list, "old");
+      const tr = ["", label, usd(tot), pct(R.total ? tot / R.total : 0)];
+      if (prev) { const pv = sum(list, "prev"); tr.push(usd(pv), sg(tot - pv), pv ? spct(tot / pv - 1) : ""); }
+      if (chk) { const m = sum(list, "master"); tr.push(usd(m), Math.abs(tot - m) < 1 ? "✔" : sg(tot - m)); }
+      if (hasQ) { const q = sum(list, "q"); tr.push(usd(q), sg(tot - q)); }
+      const decT = sum(list, "dec"), tgT = sum(list, "target"), ltT = sum(list, "longTarget");
+      tr.push(decT ? spct(tot / decT - 1) : "", usd(tgT || null), tgT ? spct(tot / tgT - 1) : "", usd(old), pct(tot ? old / tot : 0), usd(ltT || null), ltT ? sg(ltT - old) : "", "");
+      return { cls: "grp", cells: tr };
+    };
+    if (picked.length) rows.push(totRow(picked, tf("勾選合計（{0}）", picked.length)));
+    rows.push(totRow(all, "AAP"));
+    $("inv-ns").innerHTML = table(head, rows, { num: head.map((_, i) => i).filter((i) => i > 1), tall: true });
+    // 圖：庫存 vs 年度目標；舊庫存 vs 舊庫存目標
+    const list = (picked.length ? picked : all).slice().sort((a, b) => b.total - a.total);
+    const hasTarget = list.some((r) => r.target);
+    $("inv-ns-ch").innerHTML = hbar(`Inventory by NS: ${R.month}` + (hasTarget ? " vs 2026 Target" : ""), list.map((r) => ({ label: r.ns, value: r.total, share: R.total ? r.total / R.total : 0, ref: r.target || null, color: r.target && r.total > r.target ? CH().RED : CH().BLUE })),
+      { legend: hasTarget ? [["Above target", CH().RED], ["Within target", CH().BLUE], ["│ Target", "transparent"]] : null, refName: "Target" });
+    const ol = list.slice().sort((a, b) => b.old - a.old);
+    const hasLong = ol.some((r) => r.longTarget != null);
+    $("inv-old-ch").innerHTML = hbar(`Aged Stock by NS (${R.oldYear} & older)` + (hasLong ? " vs Target" : ""), ol.map((r) => ({ label: r.ns, value: r.old, note: pct(r.oldPct), ref: r.longTarget || null, color: r.longTarget != null && r.old > r.longTarget ? CH().RED : CH().ORANGE })),
+      { legend: hasLong ? [["Above aged target", CH().RED], ["Within target", CH().ORANGE], ["│ Aged target", "transparent"]] : null, refName: "Aged target" });
+  }
+  function cls2(v) { return v > 0.5 ? "up" : v < -0.5 ? "down" : ""; }
+  $("inv-ns").addEventListener("change", (e) => { const cb = e.target.closest("input[data-ns]"); if (!cb) return; if (cb.checked) SEL.add(cb.dataset.ns); else SEL.delete(cb.dataset.ns); saveSel(); renderNs(); });
+  $("inv-ns-all").addEventListener("click", () => { if (!result) return; result.nsTable.forEach((r) => SEL.add(r.ns)); saveSel(); renderNs(); });
+  $("inv-ns-none").addEventListener("click", () => { SEL.clear(); saveSel(); renderNs(); });
+  $("inv-ns-only").addEventListener("change", (e) => { onlySel = e.target.checked; renderNs(); });
 
-    // 本月比上月（有上月主檔時）
-    if (prev) {
-      const d = R.nsTable.filter((r) => r.prev != null).map((r) => ({ ns: r.ns, v: r.total - r.prev })).sort((a, b) => b.v - a.v);
-      const max = Math.max(1, ...d.map((x) => Math.abs(x.v)));
-      $("inv-mom").innerHTML = `<div class="ch-title">${esc(t("本月比上月增減"))} <span class="ch-unit">(USD)</span></div>` + d.map((x) => {
-        const w = Math.abs(x.v) / max * 50;
-        return `<div class="inv-div"><span>${esc(x.ns)}</span><span class="inv-axis"><i style="${x.v < 0 ? `right:50%;width:${w}%;background:#4E9A5B` : `left:50%;width:${w}%;background:#B5544C`}"></i></span><b class="${cls(x.v)}">${esc(sgn(x.v))}</b></div>`;
-      }).join("");
-      $("inv-mom").style.display = ""; $("inv-mom").parentElement.style.gridTemplateColumns = "";
-    } else { $("inv-mom").innerHTML = ""; $("inv-mom").style.display = "none"; $("inv-mom").parentElement.style.gridTemplateColumns = "1fr"; }
+  function render() {
+    const R = result; if (!R || !CH()) return;
+    const { hbar, table, kpis, usd, pct, spct, mk, n0, esc, short } = CH();
+    const prev = R.mode === "prev";
+    const F = R.feili && R.feili.summary;
+    $("inv-kpis").innerHTML = kpis([
+      [t("AAP 庫存") + " · " + R.month, mk(R.total)],
+      prev && R.prevTotal ? [t("比上月"), (R.total - R.prevTotal > 0 ? "+" : "−") + mk(Math.abs(R.total - R.prevTotal)), spct(R.total / R.prevTotal - 1), cls2(R.total - R.prevTotal)] : null,
+      [t("舊庫存") + " · " + tf("{0} 年（含）以前", R.oldYear), mk(R.old), t("舊庫存占比") + " " + pct(R.oldPct)],
+      [t("不良品占比"), pct(R.defPct)],
+      R.targetTotal ? [t("超出年度目標"), spct(R.total / R.targetTotal - 1), mk(R.targetTotal), cls2(R.total - R.targetTotal)] : null,
+      F ? [t("Feili 總庫存"), mk(F.total), F.hasPick ? "" : t("沒有選 PLS Picklist 檔")] : null,
+      F ? [t("AAP 含 Feili"), mk(R.total + F.total)] : null,
+    ]);
+    renderNs();
 
-    // 庫齡分布
+    // 庫齡分布（每個 NS 一條，舊→新）
     const segNames = [tf("{0} 年（含）以前", R.oldYear), ...R.yrs.map(String)];
-    $("inv-age").innerHTML = `<div class="ch-title">${esc(t("各 NS 庫齡分布"))}</div><div class="hb-legend">${segNames.map((s, i) => `<span><i style="background:${AGE_COLORS[i % AGE_COLORS.length]}"></i>${esc(s)}</span>`).join("")}</div>` +
-      [...R.nsTable].sort((a, b) => b.oldPct - a.oldPct).map((r) => {
-        const vals = [r.old, ...R.yrs.map((y) => r.years[y] || 0)];
-        return `<div class="hb-row"><span class="hb-lab">${esc(r.ns)}</span><span class="hb-bar">${vals.map((v, i) => { const w = r.total ? v / r.total * 100 : 0; return `<i style="width:${w}%;background:${AGE_COLORS[i % AGE_COLORS.length]}" title="${esc(segNames[i])}: ${n0(v)} (${pct(w / 100)})">${w >= 7 ? Math.round(w) + "%" : ""}</i>`; }).join("")}</span><b>${pct(r.oldPct, 0)}</b></div>`;
-      }).join("");
+    const segEn = [`${R.oldYear} & older`, ...R.yrs.map(String)];
+    const ageRows = [...R.nsTable].sort((a, b) => b.oldPct - a.oldPct);
+    $("inv-age").innerHTML = hbar("Ageing Mix by NS (share of each NS)", ageRows.map((r) => {
+      const vals = [r.old, ...R.yrs.map((y) => r.years[y] || 0)];
+      return { label: r.ns, value: 1, note: `${segEn[0]} ${pct(r.oldPct)}`, segs: vals.map((v, i) => ({ name: segEn[i], value: r.total ? v / r.total : 0, color: AGE_PAL[i % AGE_PAL.length] })) };
+    }), { fmt: () => "", legend: segEn.map((n, i) => [n, AGE_PAL[i % AGE_PAL.length]]) });
+    $("inv-age-t").innerHTML = table(["NS", ...segNames, t("合計")], ageRows.map((r) => ({ cells: [r.ns, pct(r.oldPct), ...R.yrs.map((y) => pct(r.total ? (r.years[y] || 0) / r.total : 0)), usd(r.total)] })), { num: [...Array(segNames.length + 2).keys()].slice(1) });
 
-    // 依倉別、依性質
+    // 本月比上月
+    if (prev) {
+      const d = R.nsTable.filter((r) => r.prev != null).map((r) => ({ ns: r.ns, v: r.total - r.prev, p: r.prev ? r.total / r.prev - 1 : null, prev: r.prev, total: r.total })).sort((a, b) => b.v - a.v);
+      $("inv-mom").innerHTML = hbar(`Change vs Last Month: ${R.month}`, d.map((x) => ({ label: x.ns, value: x.v, note: x.p != null ? spct(x.p) : "", color: x.v > 0 ? CH().RED : "#2E8B57" })), { diff: true, legend: [["Increase", CH().RED], ["Decrease", "#2E8B57"]] });
+      $("inv-mom-t").innerHTML = table(["NS", t("上月"), t("本月"), t("增減"), t("增減%")], d.map((x) => ({ cells: [x.ns, usd(x.prev), usd(x.total), { v: (x.v > 0 ? "+" : x.v < 0 ? "−" : "") + usd(Math.abs(x.v)), c: cls2(x.v) }, x.p != null ? spct(x.p) : ""] })), { num: [1, 2, 3, 4] });
+      $("inv-mom-wrap").style.display = "";
+    } else $("inv-mom-wrap").style.display = "none";
+
+    // 依倉別、依倉性質
+    const wh = [...R.whTable].sort((a, b) => b.total - a.total);
+    $("inv-wh-ch").innerHTML = hbar(`Inventory by Warehouse: ${R.month}`, wh.map((w) => ({ label: w.wh, value: w.total, share: R.total ? w.total / R.total : 0, color: NAT_COLOR[w.nat] || CH().GREY })),
+      { legend: Object.entries(NAT_COLOR) });
     $("inv-wh").innerHTML = table([t("倉別"), t("性質"), t("金額"), t("占比")],
-      R.whTable.map((w) => ({ cells: [w.wh, w.nat, n0(w.total), pct(w.total / R.total)] })).concat([{ cls: "grp", cells: [t("合計"), "", n0(R.total), "100.0%"] }]), { num: [2, 3], tall: true });
-    $("inv-nat").innerHTML = table([t("性質"), t("金額"), t("占比")],
-      R.natTable.map((n) => ({ cls: n.nat === "Defective" ? "warn" : "", cells: [n.nat, n0(n.total), pct(n.pct)] })), { num: [1, 2] }) +
-      `<div class="inv-stack">${R.natTable.map((n, i) => `<i style="width:${n.pct * 100}%;background:${["#5FA06A", "#2E6FBA", "#B5544C"][i]}">${n.pct > 0.06 ? esc(n.nat) + " " + pct(n.pct, 0) : ""}</i>`).join("")}</div>`;
+      wh.map((w) => ({ cells: [w.wh, w.nat, usd(w.total), pct(R.total ? w.total / R.total : 0)] })).concat([{ cls: "grp", cells: [t("合計"), "", usd(R.total), pct(1)] }]), { num: [2, 3], tall: true });
+    $("inv-nat-ch").innerHTML = hbar(`Inventory by Nature: ${R.month}`, R.natTable.map((n) => ({ label: n.nat, value: n.total, share: n.pct, color: NAT_COLOR[n.nat] || CH().GREY })));
+    $("inv-nat").innerHTML = table([t("性質"), t("金額"), t("占比")], R.natTable.map((n) => ({ cls: n.nat === "Defective" ? "warn" : "", cells: [n.nat, usd(n.total), pct(n.pct)] })).concat([{ cls: "grp", cells: [t("合計"), usd(R.total), pct(1)] }]), { num: [1, 2] });
 
-    // 舊庫存料號
+    // 舊庫存前 20 料號
     const after = R.total ? (R.old - R.top10) / R.total : 0;
-    $("inv-top-note").textContent = tf("前 10 料號合計 {0}，占舊庫存 {1}；處理掉的話，舊庫存占比會從 {2} 降到 {3}。", m2(R.top10), pct(R.old ? R.top10 / R.old : 0), pct(R.oldPct), pct(after));
-    $("inv-top").innerHTML = table(["NS", t("料號"), t("倉別"), t("數量"), t("金額")],
-      R.topOld.map((o) => ({ cells: [o.ns, o.part, o.wh, n0(o.qty), n0(o.usd)] })), { num: [3, 4], tall: true });
+    $("inv-top-note").textContent = tf("前 10 料號合計 {0}，占舊庫存 {1}；處理掉的話，舊庫存占比會從 {2} 降到 {3}。", mk(R.top10), pct(R.old ? R.top10 / R.old : 0), pct(R.oldPct), pct(after));
+    $("inv-top-ch").innerHTML = hbar(`Top 20 Aged Parts (${R.oldYear} & older)`, R.topOld.map((o) => ({ label: `${o.part} (${o.ns})`, value: o.usd, share: R.old ? o.usd / R.old : 0, color: CH().ORANGE })));
+    $("inv-top").innerHTML = table(["NS", t("料號"), t("倉別"), t("數量"), t("金額"), t("占舊庫存")],
+      R.topOld.map((o) => ({ cells: [o.ns, o.part, o.wh, n0(o.qty), usd(o.usd), pct(R.old ? o.usd / R.old : 0)] })), { num: [3, 4, 5], tall: true });
 
     // Feili
     if (R.feili) {
       const f = R.feili, s = f.summary;
-      const pickRows = Object.entries(f.pick).filter(([k]) => !k.includes("FOC")).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ cls: "sub", cells: ["", k.replace("Open Picklist ", ""), n0(v)] }));
-      $("inv-feili").innerHTML = table([t("項目"), t("說明"), t("金額")], [
-        { cells: ["Hold in Feili", t("放在 HUB、還沒被揀走（HUB LTB、ACTDRPSHIP、HUB Returns WH）"), s.hasStock ? n0(s.hold) : t("沒有選 PLS Stock 檔")] },
-        { cells: ["Central", t("總部統一規劃的備料（HUB Active、HUB DR）"), s.hasStock ? n0(s.central) : ""] },
-        { cells: ["CTE", t("Take and Go 料件（HUB CTE）"), s.hasStock ? n0(s.cte) : ""] },
-        { cells: ["Open Picklist", t("已開揀貨單、還沒出貨給 NS"), s.hasPick ? n0(s.pick) : t("沒有選 PLS Picklist 檔")] },
-        ...pickRows,
-        { cls: "grp", cells: [t("合計"), "", n0(s.total)] },
-      ], { num: [2] });
+      const pickRows = Object.entries(f.pick).filter(([k]) => !k.includes("FOC")).sort((a, b) => b[1] - a[1]);
+      const comp = [["Hold in Feili", s.hold, s.hasStock], ["Central", s.central, s.hasStock], ["CTE", s.cte, s.hasStock], ["Open Picklist", s.pick, s.hasPick]];
+      $("inv-feili-ch").innerHTML = hbar("Feili (HUB) Inventory", comp.filter((c) => c[2]).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v, share: s.total ? v / s.total : 0, color: k === "CTE" ? CH().GREEN : k === "Central" ? CH().BLUE : k === "Open Picklist" ? CH().ORANGE : CH().GREY })));
+      $("inv-feili").innerHTML = table([t("項目"), t("說明"), t("金額"), t("占比")], [
+        { cells: ["Hold in Feili", t("放在 HUB、還沒被揀走（HUB LTB、ACTDRPSHIP、HUB Returns WH）"), s.hasStock ? usd(s.hold) : t("沒有選 PLS Stock 檔"), s.hasStock ? pct(s.total ? s.hold / s.total : 0) : ""] },
+        { cells: ["Central", t("總部統一規劃的備料（HUB Active、HUB DR）"), s.hasStock ? usd(s.central) : "", s.hasStock ? pct(s.total ? s.central / s.total : 0) : ""] },
+        { cells: ["CTE", t("Take and Go 料件（HUB CTE）"), s.hasStock ? usd(s.cte) : "", s.hasStock ? pct(s.total ? s.cte / s.total : 0) : ""] },
+        { cells: ["Open Picklist", t("已開揀貨單、還沒出貨給 NS"), s.hasPick ? usd(s.pick) : t("沒有選 PLS Picklist 檔"), s.hasPick ? pct(s.total ? s.pick / s.total : 0) : ""] },
+        ...pickRows.map(([k, v]) => ({ cls: "poa-avg", cells: ["", k.replace("Open Picklist ", ""), usd(v), pct(s.total ? v / s.total : 0)] })),
+        { cls: "grp", cells: [t("合計"), "", usd(s.total), pct(1)] },
+      ], { num: [2, 3] });
       const pn = Object.entries(f.pickNs).sort((a, b) => b[1] - a[1]);
-      $("inv-pickns").innerHTML = pn.length ? table(["NS", t("金額"), t("占比")], pn.map(([k, v]) => ({ cells: [k, n0(v), pct(s.pick ? v / s.pick : 0)] })), { num: [1, 2] }) : "";
+      $("inv-pickns-ch").innerHTML = pn.length ? hbar("Open Picklist by NS", pn.map(([k, v]) => ({ label: k, value: v, share: s.pick ? v / s.pick : 0, color: CH().ORANGE }))) : "";
+      $("inv-pickns").innerHTML = pn.length ? table(["NS", t("金額"), t("占比")], pn.map(([k, v]) => ({ cells: [k, usd(v), pct(s.pick ? v / s.pick : 0)] })).concat([{ cls: "grp", cells: [t("合計"), usd(s.pick), pct(1)] }]), { num: [1, 2] }) : "";
       $("inv-feili-wrap").style.display = "";
     } else $("inv-feili-wrap").style.display = "none";
 
-    // 檢查
     const icon = { ok: "✔", warn: "⚠", info: "ℹ" };
     $("inv-checks").innerHTML = R.checks.map((c) => `<li class="inv-${c.level}"><span>${icon[c.level]}</span> ${esc(tf(c.key, ...c.args))}</li>`).join("");
     $("inv-result").style.display = "";
     $("inv-xlsx").disabled = false;
   }
 
-  // ------------------------------------------------------------ 匯出
+  // ------------------------------------------------------------ 匯出（金額 $ 兩位小數、百分比兩位小數）
   $("inv-xlsx").addEventListener("click", async () => {
     const R = result; if (!R) return;
     const r0 = (v) => (v == null ? null : Math.round(v * 100) / 100);
-    const nsHead = ["NS", t("本月"), t("上月"), t("主檔數字"), t("比去年底"), t("年度目標"), t("舊庫存"), t("舊庫存占比"), t("舊庫存目標"), t("當地幣"), t("匯率"), tf("{0} 年（含）以前", R.oldYear), ...R.yrs.map(String)];
-    const nsRows = R.nsTable.map((r) => [r.ns, r0(r.total), r0(r.prev), r0(r.master), r.dec ? r0(r.total / r.dec - 1) : null, r0(r.target), r0(r.old), r0(r.oldPct), r0(r.longTarget), r0(r.loc), r.rate ? Math.round(r.rate * 1e4) / 1e4 : null, r0(r.old), ...R.yrs.map((y) => r0(r.years[y] || 0))]);
+    const nsHead = ["NS", t("本月"), t("占比"), t("上月"), t("主檔數字"), t("比去年底"), t("年度目標"), t("舊庫存"), t("舊庫存占比"), t("舊庫存目標"), t("當地幣"), t("匯率"), tf("{0} 年（含）以前", R.oldYear), ...R.yrs.map(String), t("勾選")];
+    const nsRows = R.nsTable.map((r) => [r.ns, r0(r.total), R.total ? r.total / R.total : null, r0(r.prev), r0(r.master), r.dec ? r.total / r.dec - 1 : null, r0(r.target), r0(r.old), r.oldPct, r0(r.longTarget), r0(r.loc), r.rate ? Math.round(r.rate * 1e4) / 1e4 : null, r0(r.old), ...R.yrs.map((y) => r0(r.years[y] || 0)), SEL.has(r.ns) ? "Y" : ""]);
+    const yrCols = R.yrs.map((_, i) => 13 + i);
     const sheets = [
-      { name: t("各 NS 庫存"), rows: [nsHead, ...nsRows] },
-      { name: t("依倉別"), rows: [[t("倉別"), t("性質"), t("金額"), ...R.nsTable.map((r) => r.ns)], ...R.whTable.map((w) => [w.wh, w.nat, r0(w.total), ...R.nsTable.map((r) => r0(w.byNs[r.ns] || 0))])] },
-      { name: t("依倉性質"), rows: [[t("性質"), t("金額"), t("占比")], ...R.natTable.map((n) => [n.nat, r0(n.total), r0(n.pct)])] },
-      { name: t("舊庫存前 20 料號"), rows: [["NS", t("料號"), t("倉別"), t("數量"), t("金額")], ...R.topOld.map((o) => [o.ns, o.part, o.wh, o.qty, r0(o.usd)])] },
+      { name: t("各 NS 庫存"), rows: [nsHead, ...nsRows, ["AAP", r0(R.total), 1, r0(R.prevTotal), null, null, r0(R.targetTotal), r0(R.old), R.oldPct]], numCols: [1, 3, 4, 6, 7, 9, 12, ...yrCols], pctCols: [2, 5, 8] },
+      { name: t("依倉別"), rows: [[t("倉別"), t("性質"), t("金額"), t("占比"), ...R.nsTable.map((r) => r.ns)], ...R.whTable.map((w) => [w.wh, w.nat, r0(w.total), R.total ? w.total / R.total : null, ...R.nsTable.map((r) => r0(w.byNs[r.ns] || 0))])], numCols: [2, ...R.nsTable.map((_, i) => 4 + i)], pctCols: [3] },
+      { name: t("依倉性質"), rows: [[t("性質"), t("金額"), t("占比")], ...R.natTable.map((n) => [n.nat, r0(n.total), n.pct])], numCols: [1], pctCols: [2] },
+      { name: t("舊庫存前 20 料號"), rows: [["NS", t("料號"), t("倉別"), t("數量"), t("金額"), t("占舊庫存")], ...R.topOld.map((o) => [o.ns, o.part, o.wh, o.qty, r0(o.usd), R.old ? o.usd / R.old : null])], numCols: [4], pctCols: [5] },
     ];
     if (R.feili) {
       const s = R.feili.summary;
-      sheets.push({ name: "Feili", rows: [[t("項目"), t("金額")], ["Hold in Feili", r0(s.hold)], ["Central", r0(s.central)], ["CTE", r0(s.cte)],
-        ...Object.entries(R.feili.pick).map(([k, v]) => [k, r0(v)]), [t("合計"), r0(s.total)], [], ["Open picklist by NS"], ...Object.entries(R.feili.pickNs).map(([k, v]) => [k, r0(v)])] });
+      sheets.push({ name: "Feili", rows: [[t("項目"), t("金額"), t("占比")], ["Hold in Feili", r0(s.hold), s.total ? s.hold / s.total : null], ["Central", r0(s.central), s.total ? s.central / s.total : null], ["CTE", r0(s.cte), s.total ? s.cte / s.total : null],
+        ...Object.entries(R.feili.pick).map(([k, v]) => [k, r0(v), s.total ? v / s.total : null]), [t("合計"), r0(s.total), 1], [], ["Open picklist by NS"], ...Object.entries(R.feili.pickNs).map(([k, v]) => [k, r0(v), s.pick ? v / s.pick : null])], numCols: [1], pctCols: [2] });
     }
     sheets.push({ name: t("資料檢查"), rows: [[t("說明")], ...R.checks.map((c) => [tf(c.key, ...c.args)])] });
     try {

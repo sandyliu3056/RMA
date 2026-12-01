@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-12-01e";
+  const V = "2026-12-01g";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
@@ -583,7 +583,7 @@
     const legend = o.legend ? `<div class="hb-legend">${o.legend.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join("")}</div>` : "";
     return `<div class="ch-title">${esc(title)}</div>${legend}<div class="poa-hb">` + items.map((x) => {
       const w = Math.abs(x.value) / max * 100;
-      const val = (o.diff ? (x.value > 0 ? "+" : x.value < 0 ? "−" : "") + F(Math.abs(x.value)).replace("−", "") : F(x.value)) + (x.note ? ` · ${x.note}` : "") + (x.share != null ? ` · ${pct(x.share)}` : "");
+      const val = [o.diff ? (x.value > 0 ? "+" : x.value < 0 ? "−" : "") + F(Math.abs(x.value)).replace("−", "") : F(x.value), x.note, x.share != null ? pct(x.share) : ""].filter(Boolean).join(" · ");
       const segs = x.segs ? x.segs.map((g) => `<i class="seg" style="width:${g.value / max * 100}%;background:${g.color}" title="${esc(g.name)}: ${esc(mk(g.value))}"></i>`).join("") : `<i style="width:${w}%;background:${x.color || BLUE}"></i>`;
       const ref = x.ref ? `<i class="ref" style="left:${x.ref / max * 100}%" title="${esc(o.refName || "")}: ${esc(F(x.ref))}"></i>` : "";
       return `<div class="poa-hb-row"><span class="l" title="${esc(x.full || x.label)}">${esc(x.label)}</span><span class="b" style="display:flex">${segs}${ref}</span><span class="v">${esc(val)}</span></div>`;
@@ -1012,6 +1012,8 @@
   // 語言切換：app.js 改完 localStorage 後再套用
   const ls = $("lang-sel");
   if (ls) ls.addEventListener("change", () => setTimeout(() => { applyText(); renderImports(); renderRules(); $("poa-log").innerHTML = ""; if (ST && ST.po) fillPeriods(ST.po.periods, true); if (result) render(); if (rzResult) renderRaised(); if (ppcResult) renderPpc(); }, 60));
+  // 圖表與格式的共用函式，給庫存報告分頁（inventory.js）用，兩個分頁的呈現方式一致
+  window.RMA_CHARTS = { hbar, vbars, table, kpis, mk, usd, pct, spct, n0, esc, short, f2, BLUE, ORANGE, GREEN, GREY, RED, NAVY };
   applyText();
   renderRules();
   setBusy(false);
