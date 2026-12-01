@@ -23,10 +23,12 @@ const STOCK_MAP = {
   "Missing Stock": "Missing Stock",
 };
 // PLS Picklist 的 SubType → 階段（Mapping (3)）
-const SUB_CTE = new Set(["TnG", "TnG-Last"]);
-const SUB_FOC = new Set(["FOC", "Quality"]);
-const SUB_MP = new Set(["BS-NPI", "BS-F", "BS-N", "BS-NR", "BS-OBS", "FCST-R", "Non-FCST", "Npro-BML", "Npro-NPI", "Pro-monthly", "Pro-NPI"]);
-const SUB_AFTER = new Set(["", "(Blank)", "LTB", "Npro-AML", "Npro-PPB1", "Npro-PPB2", "PORETURN", "Pro-last", "Special support", "Special Support"]);
+// 比對不分大小寫（檔案裡同時有 TnG-Monthly 與 TNG-Monthly）；CTE 依主檔「公式」工作表：TnG、TnG-Last、TnG-LTB、TnG-Monthly、TnG-NPI
+const lc = (a) => new Set(a.map((x) => x.toLowerCase()));
+const SUB_CTE = lc(["TnG", "TnG-Last", "TnG-LTB", "TnG-Monthly", "TnG-NPI"]);
+const SUB_FOC = lc(["FOC", "Quality"]);
+const SUB_MP = lc(["BS-NPI", "BS-F", "BS-N", "BS-NR", "BS-OBS", "FCST-R", "Non-FCST", "Npro-BML", "Npro-NPI", "Pro-monthly", "Pro-NPI"]);
+const SUB_AFTER = lc(["", "(Blank)", "LTB", "Npro-AML", "Npro-PPB1", "Npro-PPB2", "PORETURN", "Pro-last", "Special support"]);
 const NS_ALIAS = { HSN: "ASSB", TWN: "TBG", TW: "TBG" };
 
 function log(msg) { self.postMessage({ type: "log", msg }); }
@@ -289,12 +291,13 @@ function compute({ month }) {
       for (const r of S.pick.rows) {
         if (EXCL_PICK.has(r.cust.toUpperCase())) { exclP[r.cust] = (exclP[r.cust] || 0) + r.amt; continue; }
         let cat;
-        if (SUB_CTE.has(r.sub)) cat = "Open Picklist (CTE)";
-        else if (SUB_FOC.has(r.sub)) cat = "Open Picklist (FOC)";
+        const sub = r.sub.toLowerCase();
+        if (SUB_CTE.has(sub)) cat = "Open Picklist (CTE)";
+        else if (SUB_FOC.has(sub)) cat = "Open Picklist (FOC)";
         else {
           const g = /^(NB\.|6M\.)/.test(r.part) ? "MBO & LCM" : "Others";
-          let st = SUB_MP.has(r.sub) ? "MP" : "After MP";
-          if (!SUB_MP.has(r.sub) && !SUB_AFTER.has(r.sub)) feili.unmapped[r.sub] = (feili.unmapped[r.sub] || 0) + r.amt;
+          let st = SUB_MP.has(sub) ? "MP" : "After MP";
+          if (!SUB_MP.has(sub) && !SUB_AFTER.has(sub)) feili.unmapped[r.sub] = (feili.unmapped[r.sub] || 0) + r.amt;
           cat = `Open Picklist ${g} (${st})`;
         }
         feili.pick[cat] = (feili.pick[cat] || 0) + (cat.includes("FOC") ? 0 : r.amt);
