@@ -176,6 +176,17 @@ openpyxl、python-pptx 等純 Python 套件放在 `wheels/`，網頁自己載入
 - 以 2026/11 主檔驗算：11 月各 NS 金額、各 PO Type 金額、Difference Rate 與 Remark 都與主檔一致；2025 年各 NS 月平均與主檔 by NS 相同。
 - 匯出 Excel：by NS、NS vs LY avg、by PO-Type、Orders、Q_Project、資料檢查，以及加上 PO Type、Project 的 raw data。
 
+## 採購報表分頁：AIO Part Per Case
+
+第三份報表，同樣在分頁上方切換。依《Part Per Case Report SOP》：
+
+- 資料：PAP Report Center 的 AIO Part Per Case Report（`AIOPartPerCase_YYYYMM`），或任何含 CaseID、NumberOfUsedParts 的 AIO 匯出；NS 欄自動找（NS、ServiceEntity…，或值是 NS 代碼的欄），日期用 CloseDate（或 Year 欄）。檔案很大，匯入時就依 NS × 年月 × 保固 × ProposalStatus × 是否用料 加總，只存加總；新的匯入取代舊匯入裡相同年月的資料。含 `Summary` 工作表時讀各 NS 各年的數字當歷史。
+- 計算：Total Part Used＝NumberOfUsedParts 加總；Total Case Closed（Incident）＝Case 數；Case Require Part 只算 NumberOfUsedParts 不是 0 的 Case；Part Per Case＝兩者相除。只算 WarrantyClassification＝In Warranty，可在「分類規則」改，或排除特定 ProposalStatus。NS 清單與 PO Raised Amount 相同。
+- M/去年 AVG＝今年 Total Case Closed 的月平均 ÷ 去年月平均 − 1（與主檔 Summary 的 I 欄相同）。
+- 判斷：連續兩年上升、今年突然上升超過 10%、連續兩年下降，依 SOP 的判斷原則註記；過半 NS 同時上升時提示檢查共同因素。
+- 以 2025/10 主檔截圖的數字驗算：ACA、ACS、AJC 的 2025 列（Part Per Case 與 M/2024 AVG ＋1.1%、−4.5%、−37.9%）一致。
+- 匯出 Excel：Summary（與主檔同欄位）、今年 vs 去年、全部 NS 各年、今年各月、資料檢查。
+
 ## 訂單檔格式
 
 欄位：訂單號、料號、供應商、數量、下單日、承諾交期、實際到貨日（未到貨留空）、目的國（選填）。以「產生訂單範本」取得樣板；英文欄名（PO Number、Part No.…）也可以。

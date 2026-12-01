@@ -260,6 +260,9 @@
   td.rz-high, tr.rz-high td { color:#C0392B; font-weight:700; }
   td.rz-cur, tr.rz-cur td { color:#1F4E9A; font-weight:700; background:#E3ECFA !important; }
   td.rz-cur.rz-high { color:#C0392B; }
+  td.ppc-down { color:#2E8B57; font-weight:700; }
+  #tab-poa #ppc-sum td, #tab-poa #ppc-trend td:not(:last-child), #tab-poa #ppc-tot td, #tab-poa #ppc-mon td { white-space:nowrap; overflow-wrap:normal; }
+  tr.ppc-cur td { background:#FCE4D6 !important; }
   #tab-poa #rz-nsmat td, #tab-poa #rz-typemat td, #tab-poa #rz-qp-ns td, #tab-poa #rz-ns td:first-child, #tab-poa #rz-orders td:first-child,
   #tab-poa #rz-parts td:first-child, #tab-poa #rz-type td:first-child, #tab-poa #rz-qp td:nth-child(2) { white-space:nowrap; overflow-wrap:normal; }
   /* 圖表不要外框與格線 */
@@ -616,6 +619,12 @@
       <div id="rz-rules-potype"></div>
       <div class="poa-rules-lists"><label><span data-p="NS 清單（只算這些 Customer Code，多個用、分隔）">NS 清單（只算這些 Customer Code，多個用、分隔）</span><input id="rz-rules-ns"></label><div></div></div>
       <div class="row"><button class="btn" id="rz-rules-add" data-p="新增一條 PO Type 規則">新增一條 PO Type 規則</button></div>
+      <div class="section poa-rules-h">AIO Part Per Case</div>
+      <div class="poa-rules-lists">
+        <label><span data-p="WarrantyClassification 只算（留白＝全部）">WarrantyClassification 只算（留白＝全部）</span><input id="ppc-rules-w"></label>
+        <label><span data-p="排除的 ProposalStatus（多個用、分隔）">排除的 ProposalStatus（多個用、分隔）</span><input id="ppc-rules-ps"></label>
+      </div>
+      <div class="caption" data-p="NS 清單與 PO Raised Amount 相同。">NS 清單與 PO Raised Amount 相同。</div>
       <div class="row poa-rules-save">
         <button class="btn primary" id="poa-rules-save" data-p="儲存並重算">儲存並重算</button>
         <button class="btn" id="poa-rules-cancel" data-p="取消變更">取消變更</button>
@@ -626,6 +635,7 @@
     <div class="poa-views" role="tablist">
       <button class="btn" data-view="po" role="tab">AAP PO to ODM（PO Amount）</button>
       <button class="btn" data-view="raised" role="tab">PO Raised Amount</button>
+      <button class="btn" data-view="ppc" role="tab">AIO Part Per Case</button>
     </div>
     <div id="poa-view-po">
       <div class="row panel">
@@ -733,6 +743,36 @@
         </div>
       </div>
     </div>
+    <div id="poa-view-ppc" style="display:none">
+      <div class="row panel">
+        <button class="btn" id="ppc-xlsx" disabled data-p="匯出 Excel">匯出 Excel</button>
+      </div>
+      <ul class="inv-checks" id="ppc-need" style="display:none"><li class="inv-warn"><span>⚠</span> <span class="" data-p="還缺 AIO Part Per Case 資料：請匯入 PAP Report Center 的 AIO Part Per Case Report（AIOPartPerCase_YYYYMM），或含 CaseID、NumberOfUsedParts 的 AIO 匯出檔；歷史年份請匯入含 Summary 工作表的主檔。">還缺 AIO Part Per Case 資料：請匯入 PAP Report Center 的 AIO Part Per Case Report（AIOPartPerCase_YYYYMM），或含 CaseID、NumberOfUsedParts 的 AIO 匯出檔；歷史年份請匯入含 Summary 工作表的主檔。</span></li></ul>
+      <div id="ppc-result" style="display:none">
+        <div class="kpis" id="ppc-kpis"></div>
+        <div class="section" data-p="資料檢查">資料檢查</div>
+        <ul class="inv-checks" id="ppc-checks"></ul>
+        <div class="poa-block wide">
+          <div class="section" data-p="各 NS：今年與去年比較">各 NS：今年與去年比較</div>
+          <div class="caption" data-p="判斷原則（SOP）：單一 NS 持續上升 → 深入調查該 NS（品質或維修問題）；多個 NS 同時上升 → 檢查產品品質或整體維修需求；單一 NS 突然上升 → 確認是否更換 Engineer 或維修團隊；持續下降 → 觀察維修方式是否改善。數值高不一定代表效率差，也可能與故障類型、維修方式、更換政策有關。">判斷原則（SOP）：單一 NS 持續上升 → 深入調查該 NS（品質或維修問題）；多個 NS 同時上升 → 檢查產品品質或整體維修需求；單一 NS 突然上升 → 確認是否更換 Engineer 或維修團隊；持續下降 → 觀察維修方式是否改善。數值高不一定代表效率差，也可能與故障類型、維修方式、更換政策有關。</div>
+          <div class="two"><div class="chart" id="ppc-ch"></div><div class="chart" id="ppc-ch2"></div></div>
+          <div id="ppc-trend"></div>
+        </div>
+        <div class="poa-block wide">
+          <div class="section" data-p="Summary：各 NS 各年">Summary：各 NS 各年</div>
+          <div class="caption" data-p="Part Per Case＝Total Part Used ÷ Total Case Closed。Incident 算全部 In Warranty 的 Case；Case Require Part 只算有用料（NumberOfUsedParts 不是 0）的 Case。M/去年 AVG＝今年 Total Case Closed 的月平均 ÷ 去年月平均 − 1（紅色＝增加、綠色＝減少）。今年那一列標色。">Part Per Case＝Total Part Used ÷ Total Case Closed。Incident 算全部 In Warranty 的 Case；Case Require Part 只算有用料（NumberOfUsedParts 不是 0）的 Case。M/去年 AVG＝今年 Total Case Closed 的月平均 ÷ 去年月平均 − 1（紅色＝增加、綠色＝減少）。今年那一列標色。</div>
+          <div id="ppc-sum"></div>
+        </div>
+        <div class="poa-block">
+          <div class="section" data-p="全部 NS 合計：各年">全部 NS 合計：各年</div>
+          <div class="two"><div class="chart" id="ppc-tot-ch"></div><div id="ppc-tot"></div></div>
+        </div>
+        <div class="poa-block" id="ppc-mon-wrap">
+          <div class="section" data-p="今年各月">今年各月</div>
+          <div class="two"><div class="chart" id="ppc-mon-ch"></div><div id="ppc-mon"></div></div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="tab" id="tab-coord">
@@ -784,6 +824,6 @@
 <!-- 庫存報告分頁；?v= 與 inventory.js 內的 V 一致 -->
 <script src="inventory.js?v=2026-12-01b"></script>
 <!-- 採購報表分頁；?v= 與 po_report.js 內的 V 一致 -->
-<script src="po_report.js?v=2026-12-01d"></script>
+<script src="po_report.js?v=2026-12-01e"></script>
 </body>
 </html>

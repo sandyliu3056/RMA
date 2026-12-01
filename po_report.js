@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-12-01d";
+  const V = "2026-12-01e";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
@@ -96,6 +96,30 @@
     "金額最高的訂單（前 20）": "Top 20 orders", "金額最高的 Subject（前 15）": "Top 15 subjects", "金額最高的料號（前 15）": "Top 15 parts",
     "Q_Project：專用料（料號只屬一個專案）與共用料（屬多個專案，每個專案都計入）合計，取前 6 名；各 NS 金額為專用料，標出每個專案金額最高的 NS。":
       "Q_Project: dedicated parts (one project only) plus common parts (several projects, counted in each), top 6; NS amounts are dedicated parts, with each project's top NS marked.",
+    log_ppc: "{0} → AIO Part Per Case: {1} cases.",
+    ppc_imp: "AIO Part Per Case: {0} import(s), {1} cases counted; this year {2} has data for {3} month(s). NS / date columns: {4}.",
+    ppc_now: "No WarrantyClassification column: all cases are counted.",
+    ppc_ps: "ProposalStatus in the data: {0}. Excluded: {1} (change under Classification rules).",
+    ppc_other: "Codes not in the NS list (left out): {0}.",
+    ppc_hist: "Earlier years from {0} ({1} sheet).",
+    ppc_nohist: "No master Summary imported: only the years in the data are shown. Import the AIOPartPerCase file with its Summary sheet for earlier years.",
+    ppc_many: "{0} of {1} NS show a higher Part Per Case than last year: check for a common cause (product quality or overall repair demand).",
+    "{0} 個 Case": "{0} cases", "{0} Part Per Case（Case Require Part）": "{0} Part Per Case (Case Require Part)", "{0} Part Per Case（Incident）": "{0} Part Per Case (Incident)",
+    "{0} 年 {1}（{2}）": "{0}: {1} ({2})", "{0} Total Case Closed": "{0} Total Case Closed", "月平均比去年 {0}（{1} 個月）": "Monthly avg vs last year {0} ({1} months)",
+    "{0} Total Part Used": "{0} Total Part Used", "Case Require Part：{0} 個 Case": "Case Require Part: {0} cases", "Part Per Case 上升的 NS": "NS with a higher Part Per Case",
+    "變化": "Change", "判斷": "Reading", "* 這一年用主檔 Summary 的數字。": "* Figures for this year come from the master Summary.",
+    "連續上升：深入調查該 NS（品質或維修問題）": "Rising two years in a row: investigate this NS (quality or repair issues)",
+    "突然上升超過 10%：確認是否更換 Engineer 或維修團隊": "Sudden rise over 10%: check for an engineer or team change",
+    "連續下降：觀察維修方式是否改善": "Falling two years in a row: check whether repair practice improved",
+    "還缺 AIO Part Per Case 資料：請匯入 PAP Report Center 的 AIO Part Per Case Report（AIOPartPerCase_YYYYMM），或含 CaseID、NumberOfUsedParts 的 AIO 匯出檔；歷史年份請匯入含 Summary 工作表的主檔。":
+      "AIO Part Per Case data is still missing: import the AIO Part Per Case Report from PAP Report Center (AIOPartPerCase_YYYYMM) or an AIO export with CaseID and NumberOfUsedParts; for earlier years import the file with its Summary sheet.",
+    "各 NS：今年與去年比較": "Each NS: this year vs last year", "Summary：各 NS 各年": "Summary: each NS by year", "全部 NS 合計：各年": "All NS by year", "今年各月": "This year by month",
+    "判斷原則（SOP）：單一 NS 持續上升 → 深入調查該 NS（品質或維修問題）；多個 NS 同時上升 → 檢查產品品質或整體維修需求；單一 NS 突然上升 → 確認是否更換 Engineer 或維修團隊；持續下降 → 觀察維修方式是否改善。數值高不一定代表效率差，也可能與故障類型、維修方式、更換政策有關。":
+      "How to read it (SOP): one NS rising steadily → investigate that NS (quality or repair issues); several NS rising together → check product quality or overall repair demand; one NS rising suddenly → check for an engineer or team change; falling steadily → check whether repair practice improved. A high value is not necessarily poor efficiency; failure types, repair methods and replacement policy matter too.",
+    "Part Per Case＝Total Part Used ÷ Total Case Closed。Incident 算全部 In Warranty 的 Case；Case Require Part 只算有用料（NumberOfUsedParts 不是 0）的 Case。M/去年 AVG＝今年 Total Case Closed 的月平均 ÷ 去年月平均 − 1（紅色＝增加、綠色＝減少）。今年那一列標色。":
+      "Part Per Case = Total Part Used ÷ Total Case Closed. Incident counts every In Warranty case; Case Require Part counts only cases that used parts (NumberOfUsedParts not 0). M/last-year AVG = this year's monthly average of cases closed ÷ last year's − 1 (red = up, green = down). This year's row is highlighted.",
+    "WarrantyClassification 只算（留白＝全部）": "Count only WarrantyClassification (blank = all)", "排除的 ProposalStatus（多個用、分隔）": "Exclude ProposalStatus (separate with 、 or ,)",
+    "NS 清單與 PO Raised Amount 相同。": "The NS list is the same as for PO Raised Amount.",
     chk_po: "Supplier PO detail: {0} import(s), {1} lines after merging, PO dates {2} to {3}.",
     chk_check: "{0} lines are classified as Check ({1}); confirm whether they are FOC or Quality.",
     log_ok: "{0} → {1}: {2} lines; new {3}, updated {4}, unchanged {5}.",
@@ -140,7 +164,7 @@
   const ZH = {
     log_encrypted: "{0}：檔案有加密（敏感度標籤或密碼），請在 Excel 移除標籤或另存新檔後再匯入。",
     log_unknown2: "{0}：無法辨識。最接近 {1}（工作表 {2}），缺少欄位：{3}。",
-    log_hist: "另讀到歷史月份：{0}。",
+    log_hist: "另讀到歷史資料：{0}。",
     rz_lines: "Customer Order Details：{0} 次匯入，NS 訂單 {1} 列，下單日 {2} 至 {3}。",
     rz_excl: "不在 NS 清單的 Customer Code 已排除：{0}（金額 {1}）。",
     rz_nodate: "有 {0} 列沒有 Order Date，未計入。",
@@ -151,6 +175,14 @@
     rz_nobase: "沒有 {0} 年資料，無法和去年月平均比較。",
     rz_histdiff: "明細重算與主檔 by NS 不同的月份：{0}。",
     rz_nocrit: "尚未匯入 AAP Critical Report：專案用明細本身的 Project 欄。",
+    log_ppc: "{0} → AIO Part Per Case：{1} 個 Case。",
+    ppc_imp: "AIO Part Per Case：{0} 次匯入，計入 {1} 個 Case；今年 {2} 有 {3} 個月的資料。NS／日期欄：{4}。",
+    ppc_now: "資料沒有 WarrantyClassification 欄：全部 Case 都計入。",
+    ppc_ps: "資料中的 ProposalStatus：{0}。排除：{1}（可在分類規則修改）。",
+    ppc_other: "不在 NS 清單的代碼（未計入）：{0}。",
+    ppc_hist: "以前的年份來自 {0}（{1} 工作表）。",
+    ppc_nohist: "尚未匯入含 Summary 工作表的主檔：只顯示資料裡有的年份。請匯入 AIOPartPerCase 檔（含 Summary 工作表）以取得以前年份。",
+    ppc_many: "{1} 個 NS 中有 {0} 個 Part Per Case 比去年高：請檢查共同因素（產品品質或整體維修需求）。",
     chk_po: "Supplier PO 明細：{0} 次匯入，合併後 {1} 列，下單日 {2} 至 {3}。",
     chk_check: "有 {0} 列分類結果為 Check（{1}），需確認是 FOC 或 Quality。",
     log_ok: "{0} → {1}：{2} 列；新增 {3}、更新 {4}、相同 {5}。",
@@ -178,12 +210,14 @@
 
   // ------------------------------------------------------------ 格式
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  // 表格：金額 $ 兩位小數、百分比兩位小數；重點（KPI）與圖表：$M／$K 兩位小數
+  // 表格：金額 $ 兩位小數、百分比兩位小數；重點（KPI）與圖表：$M／$K 兩位小數；Part Per Case 兩位小數
   const n0 = (v) => (v == null || isNaN(v) ? "" : Math.round(v).toLocaleString("en-US"));
   const usd = (v) => (v == null || isNaN(v) ? "" : (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const pct = (v) => (v == null || !isFinite(v) ? "" : (v * 100).toFixed(2) + "%");
   const spct = (v) => (v == null || !isFinite(v) ? "" : (v > 0 ? "+" : "") + (v * 100).toFixed(2) + "%");
   const mk = (v) => { if (v == null || isNaN(v)) return ""; const a = Math.abs(v), s = v < 0 ? "−$" : "$"; return a >= 1e6 ? s + (a / 1e6).toFixed(2) + "M" : a >= 1e3 ? s + (a / 1e3).toFixed(2) + "K" : s + a.toFixed(2); };
+  const mkM = mk;
+  const f2 = (v) => (v == null || isNaN(v) ? "" : (+v).toFixed(2));
   const cls = (v) => (v > 0.005 ? "up" : v < -0.005 ? "down" : "");
   // 和前一期比較：前期幾乎沒有資料（例：系統轉換的 10 月）時百分比沒有意義，改顯示前期金額
   const vsPrev = (cur, prev, label) => (prev == null ? "" : !prev ? tf("比 {0}：{1}", label, t("無資料")) : cur / prev > 20 ? tf("前期 {0}：{1}（資料不完整，不比較）", label, mk(prev)) : tf("比 {0}：{1}", label, spct(cur / prev - 1)));
@@ -248,10 +282,12 @@
         { m: "has", text: "ARH", type: "BML" }, { m: "has", text: "SKF", type: "AML" },
       ],
     },
+    // AIO Part Per Case：只算 In Warranty；可排除特定 ProposalStatus
+    ppc: { warranty: "In Warranty", excludeStatus: [] },
   };
   const clone = (o) => JSON.parse(JSON.stringify(o));
   function loadRules() {
-    try { const r = JSON.parse(localStorage.getItem(RULE_KEY)); if (r && Array.isArray(r.stage)) { if (!r.raised) r.raised = clone(DEFAULT_RULES.raised); return r; } } catch (e) { /* 沒有存過 */ }
+    try { const r = JSON.parse(localStorage.getItem(RULE_KEY)); if (r && Array.isArray(r.stage)) { if (!r.raised) r.raised = clone(DEFAULT_RULES.raised); if (!r.ppc) r.ppc = clone(DEFAULT_RULES.ppc); return r; } } catch (e) { /* 沒有存過 */ }
     return clone(DEFAULT_RULES);
   }
   let RULES = loadRules();       // 目前套用的規則
@@ -259,7 +295,7 @@
   const isDefault = () => JSON.stringify(RULES) === JSON.stringify(DEFAULT_RULES);
 
   // ------------------------------------------------------------ 匯入與已匯入的資料
-  let ST = null, result = null, rzResult = null, busy = false, booted = null;
+  let ST = null, result = null, rzResult = null, ppcResult = null, busy = false, booted = null;
   function boot() {
     if (!booted) {
       booted = new Promise((res, rej) => {
@@ -277,7 +313,7 @@
   if (tabs) tabs.addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b && b.dataset.tab === "poa") boot().catch(() => {}); });
   if ($("tab-poa").classList.contains("active")) boot().catch(() => {});
 
-  const KIND = { po: "Supplier PO 明細", crit: "AAP Critical Report", cust: "Customer Order Details" };
+  const KIND = { po: "Supplier PO 明細", crit: "AAP Critical Report", cust: "Customer Order Details", ppc: "AIO Part Per Case" };
   $("poa-files").addEventListener("change", async (e) => {
     const list = [...(e.target.files || [])];
     if (!list.length) return;
@@ -287,7 +323,7 @@
       status(t("讀取中…") + " " + list.map((f) => f.name).join("、"));
       const files = [];
       for (const f of list) files.push({ name: f.name, size: f.size, buf: await f.arrayBuffer() });
-      const st = await call("import", { files }, files.map((f) => f.buf));
+      const st = await call("import", { files, ns: RULES.raised.ns }, files.map((f) => f.buf));
       renderLog(st.results);
       applyState(st, st.results.filter((r) => r.status === "ok").map((r) => r.kind));
       status(t("完成"));
@@ -308,6 +344,7 @@
       if (r.status === "ok") {
         const s = r.stats || {};
         msg = r.kind === "crit" ? tf("log_crit", r.name, n0(r.n), (r.replaced || []).length ? tf("log_replaced", r.replaced.join("、")) : "")
+          : r.kind === "ppc" ? tf("log_ppc", r.name, n0(r.n)) + (r.hist ? tf("log_hist", r.hist) : "")
           : tf("log_ok", r.name, t(KIND[r.kind]), n0(r.n), n0(s.add), n0(s.upd), n0(s.eq)) + (r.hist ? tf("log_hist", r.hist) : "");
       } else if (r.status === "dup") msg = tf("log_dup", r.name, r.of, when(r.at));
       else if (r.status === "encrypted") msg = tf("log_encrypted", r.name);
@@ -325,10 +362,12 @@
     if (ST.po) fillPeriods(ST.po.periods, !!result);
     else { result = null; $("poa-result").style.display = "none"; $("poa-period").innerHTML = ""; }
     if (!ST.cust) { rzResult = null; $("rz-result").style.display = "none"; $("rz-period").innerHTML = ""; }
+    if (!ST.ppc) { ppcResult = null; $("ppc-result").style.display = "none"; }
+    $("ppc-need").style.display = ST.ppc ? "none" : "";
     $("poa-need").style.display = ST.po ? "none" : "";
     $("rz-need").style.display = ST.cust ? "none" : "";
     // 剛匯入的是哪一種資料，就切到那份報表；第一次開啟時依有資料的報表決定
-    const want = justImported && justImported.length ? (justImported.includes("po") ? "po" : justImported.includes("cust") ? "raised" : VIEW) : VIEW || (ST.po ? "po" : ST.cust ? "raised" : "po");
+    const want = justImported && justImported.length ? (justImported.includes("po") ? "po" : justImported.includes("cust") ? "raised" : justImported.includes("ppc") ? "ppc" : VIEW) : VIEW || (ST.po ? "po" : ST.cust ? "raised" : ST.ppc ? "ppc" : "po");
     setView(want || "po", true);
     setBusy(busy);
   }
@@ -339,18 +378,19 @@
     document.querySelectorAll(".poa-views .btn").forEach((b) => { b.classList.toggle("active", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
     $("poa-view-po").style.display = v === "po" ? "" : "none";
     $("poa-view-raised").style.display = v === "raised" ? "" : "none";
+    $("poa-view-ppc").style.display = v === "ppc" ? "" : "none";
     if (!quiet) runAll();
   }
   document.querySelector(".poa-views").addEventListener("click", (e) => { const b = e.target.closest("button[data-view]"); if (b) setView(b.dataset.view); });
-  async function runAll() { if (ST && ST.po && !result) await run(); if (ST && ST.cust) await runRaised(); }
+  async function runAll() { if (ST && ST.po && !result) await run(); if (ST && ST.cust) await runRaised(); if (ST && ST.ppc) await runPpc(); }
   function renderImports() {
     const L = ST ? ST.imports : [];
     $("poa-imp-wrap").style.display = L.length ? "" : "none";
     if (!L.length) { $("poa-imports").innerHTML = ""; return; }
-    const order = { po: 0, crit: 1, cust: 2 };
+    const order = { po: 0, crit: 1, cust: 2, ppc: 3 };
     const rows = [...L].sort((a, b) => order[a.kind] - order[b.kind] || b.at - a.at).map((x) => {
       const s = x.stats || {};
-      const res = x.kind === "crit" ? tf("{0} 個料號", n0(x.n)) : tf("stat_line", n0(s.add), n0(s.upd), n0(s.eq));
+      const res = x.kind === "crit" ? tf("{0} 個料號", n0(x.n)) : x.kind === "ppc" ? tf("{0} 個 Case", n0(x.n)) + (x.hist ? `；${x.hist}` : "") : tf("stat_line", n0(s.add), n0(s.upd), n0(s.eq));
       return { cells: [t(KIND[x.kind]), x.name + (x.sheet ? `（${x.sheet.trim()}）` : ""), when(x.at), x.from ? `${x.from} – ${x.to}` : "", n0(x.n), res,
                        { h: `<button class="btn sm poa-del" data-del="${esc(x.id)}" title="${esc(x.name)}">${esc(t("刪除"))}</button>` }] };
     });
@@ -367,7 +407,7 @@
     const x = ST.imports.find((i) => String(i.id) === String(id));
     if (!x || !confirm(tf("確定刪除「{0}」？這次匯入的資料會從計算中移除。", x.name))) return;
     setBusy(true);
-    try { applyState(await call("remove", { id })); $("poa-log").innerHTML = ""; if (ST.po) await run(); if (ST.cust) await runRaised(); status(t("完成")); }
+    try { applyState(await call("remove", { id })); $("poa-log").innerHTML = ""; if (ST.po) await run(); if (ST.cust) await runRaised(); if (ST.ppc) await runPpc(); status(t("完成")); }
     catch (err) { status("✕ " + err.message); }
     finally { setBusy(false); }
   });
@@ -393,6 +433,7 @@
     busy = b;
     $("poa-xlsx").disabled = b || !result; $("poa-period").disabled = b || !(ST && ST.po);
     $("rz-xlsx").disabled = b || !rzResult; $("rz-period").disabled = b || !(ST && ST.cust);
+    $("ppc-xlsx").disabled = b || !ppcResult;
     $("poa-clear").disabled = b; $("poa-rules-save").disabled = b;
     document.querySelectorAll("#poa-imports .poa-del").forEach((x) => { x.disabled = b; });
   }
@@ -432,6 +473,8 @@
       { h: `<span class="poa-ops"><button class="btn sm" data-zop="up" data-z="${i}" title="${esc(t("上移"))}"${i ? "" : " disabled"}>↑</button><button class="btn sm" data-zop="down" data-z="${i}" title="${esc(t("下移"))}"${i < RZD.potype.length - 1 ? "" : " disabled"}>↓</button><button class="btn sm" data-zop="del" data-z="${i}" title="${esc(t("刪除"))}">✕</button></span>` },
     ] })), { num: [0] }) + `<datalist id="rz-types">${[...new Set(DEFAULT_RULES.raised.potype.map((x) => x.type))].map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
     $("rz-rules-ns").value = (RZD.ns || []).join("、");
+    const PPD = D.ppc || (D.ppc = clone(DEFAULT_RULES.ppc));
+    $("ppc-rules-w").value = PPD.warranty || ""; $("ppc-rules-ps").value = (PPD.excludeStatus || []).join("、");
     const dirty = JSON.stringify(DRAFT) !== JSON.stringify(RULES);
     $("poa-rules-state").textContent = dirty ? t("有尚未儲存的變更") : isDefault() ? t("目前使用預設規則（與主檔相同）") : t("目前使用自訂規則");
     $("poa-rules-state").className = "small" + (dirty ? " up" : "");
@@ -465,6 +508,8 @@
   });
   $("rz-rules-add").addEventListener("click", () => { DRAFT.raised.potype.push({ m: "has", text: "", type: "" }); renderRules(); markDirty(); });
   $("rz-rules-ns").addEventListener("input", () => { DRAFT.raised.ns = $("rz-rules-ns").value.split(/[、,，;；\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean); markDirty(); });
+  $("ppc-rules-w").addEventListener("input", () => { DRAFT.ppc.warranty = $("ppc-rules-w").value.trim(); markDirty(); });
+  $("ppc-rules-ps").addEventListener("input", () => { DRAFT.ppc.excludeStatus = $("ppc-rules-ps").value.split(/[、,，;；]/).map((x) => x.trim()).filter(Boolean); markDirty(); });
   const readLists = () => {
     DRAFT.central = $("poa-rules-central").value.split(/\n/).map((s) => s.trim()).filter(Boolean);
     DRAFT.mbo = $("poa-rules-mbo").value.split(/[、,，;；]/).map((s) => s.trim()).filter(Boolean);
@@ -484,6 +529,7 @@
     renderRules();
     if (ST && ST.po) await run();
     if (ST && ST.cust) await runRaised();
+    if (ST && ST.ppc) await runPpc();
   });
   $("poa-rules-cancel").addEventListener("click", () => { DRAFT = clone(RULES); renderRules(); });
   $("poa-rules-reset").addEventListener("click", () => {
@@ -531,14 +577,15 @@
   // 橫條（類別，由高到低）：items = [{label, value, color, share}]
   function hbar(title, items, opt) {
     const o = opt || {};
+    const F = o.fmt || mk;
     if (!items.length) return `<div class="ch-title">${esc(title)}</div><div class="caption">No data</div>`;
     const max = Math.max(1e-9, ...items.map((x) => Math.max(Math.abs(x.value), x.ref || 0)));
     const legend = o.legend ? `<div class="hb-legend">${o.legend.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join("")}</div>` : "";
     return `<div class="ch-title">${esc(title)}</div>${legend}<div class="poa-hb">` + items.map((x) => {
       const w = Math.abs(x.value) / max * 100;
-      const val = (o.diff ? (x.value > 0 ? "+" : x.value < 0 ? "−" : "") + mk(Math.abs(x.value)).replace("−", "") : mk(x.value)) + (x.share != null ? ` · ${pct(x.share)}` : "");
+      const val = (o.diff ? (x.value > 0 ? "+" : x.value < 0 ? "−" : "") + F(Math.abs(x.value)).replace("−", "") : F(x.value)) + (x.note ? ` · ${x.note}` : "") + (x.share != null ? ` · ${pct(x.share)}` : "");
       const segs = x.segs ? x.segs.map((g) => `<i class="seg" style="width:${g.value / max * 100}%;background:${g.color}" title="${esc(g.name)}: ${esc(mk(g.value))}"></i>`).join("") : `<i style="width:${w}%;background:${x.color || BLUE}"></i>`;
-      const ref = x.ref ? `<i class="ref" style="left:${x.ref / max * 100}%" title="${esc(o.refName || "")}: ${esc(mk(x.ref))}"></i>` : "";
+      const ref = x.ref ? `<i class="ref" style="left:${x.ref / max * 100}%" title="${esc(o.refName || "")}: ${esc(F(x.ref))}"></i>` : "";
       return `<div class="poa-hb-row"><span class="l" title="${esc(x.full || x.label)}">${esc(x.label)}</span><span class="b" style="display:flex">${segs}${ref}</span><span class="v">${esc(val)}</span></div>`;
     }).join("") + `</div>`;
   }
@@ -720,8 +767,9 @@
   // ------------------------------------------------------------ PO Raised Amount
   const RED = "#C0392B", NAVY = "#1F4E9A";
   // 直條＋虛線（例：今年各月金額，與去年、今年的月平均）
-  function vbars(title, items, lines, legend) {
+  function vbars(title, items, lines, legend, fmt) {
     if (!items.length) return "";
+    const mk = fmt || mkM;
     const HT = 200, max = Math.max(1, ...items.map((x) => x.value), ...lines.map((l) => l.value || 0));
     let h = `<div class="ch-title">${esc(title)}</div>`;
     if (legend) h += `<div class="hb-legend">${legend.map(([n, c, dash]) => `<span><i style="background:${dash ? "transparent" : c};${dash ? `border-top:2px dashed ${c};height:0;margin-top:6px` : ""}"></i>${esc(n)}</span>`).join("")}</div>`;
@@ -881,9 +929,89 @@
     } catch (err) { status("✕ " + err.message); }
   });
 
+
+  // ------------------------------------------------------------ AIO Part Per Case
+  const GREEN2 = "#2E8B57";
+  const TREND = { up2: "連續上升：深入調查該 NS（品質或維修問題）", jump: "突然上升超過 10%：確認是否更換 Engineer 或維修團隊", down2: "連續下降：觀察維修方式是否改善" };
+  async function runPpc() {
+    if (!ST || !ST.ppc) return;
+    setBusy(true); status(t("計算中…"));
+    try { ppcResult = await call("ppc", { rules: RULES }); renderPpc(); status(t("完成")); }
+    catch (err) { status("✕ " + err.message); }
+    finally { setBusy(false); }
+  }
+  const chgCell = (v) => (v == null ? "" : { v: spct(v), c: v > 0 ? "rz-high" : v < 0 ? "ppc-down" : "" });
+  function renderPpc() {
+    const R = ppcResult; if (!R) return;
+    const C = R.C, L = R.L;
+    const chg = (a, b) => (a != null && b ? a / b - 1 : null);
+    const mAvg = L.cases ? (C.cases / R.nMonths) / (L.cases / 12) - 1 : null;
+    $("ppc-kpis").innerHTML = kpis([
+      [tf("{0} Part Per Case（Case Require Part）", R.cy), f2(C.ppcReq), L.ppcReq ? tf("{0} 年 {1}（{2}）", R.ly, f2(L.ppcReq), spct(chg(C.ppcReq, L.ppcReq))) : "", chg(C.ppcReq, L.ppcReq) > 0 ? "up" : "down"],
+      [tf("{0} Part Per Case（Incident）", R.cy), f2(C.ppc), L.ppc ? tf("{0} 年 {1}（{2}）", R.ly, f2(L.ppc), spct(chg(C.ppc, L.ppc))) : "", chg(C.ppc, L.ppc) > 0 ? "up" : "down"],
+      [tf("{0} Total Case Closed", R.cy), n0(C.cases), mAvg != null ? tf("月平均比去年 {0}（{1} 個月）", spct(mAvg), R.nMonths) : "", mAvg > 0 ? "up" : "down"],
+      [tf("{0} Total Part Used", R.cy), n0(C.parts), tf("Case Require Part：{0} 個 Case", n0(C.casesReq))],
+      [t("Part Per Case 上升的 NS"), `${R.table.filter((x) => x.ppcReqChg > 0).length} / ${R.table.length}`, R.table.filter((x) => x.ppcReqChg > 0).map((x) => x.ns).join("、") || "—"],
+    ]);
+    const icon = { ok: "✔", warn: "⚠", info: "ℹ" };
+    $("ppc-checks").innerHTML = R.checks.map((c) => `<li class="inv-${c.level}"><span>${icon[c.level]}</span> ${esc(tf(c.key, ...c.args))}</li>`).join("");
+
+    // 各 NS：今年 vs 去年
+    const tl = [...R.table].sort((a, b) => (b.cur ? b.cur.ppcReq || 0 : 0) - (a.cur ? a.cur.ppcReq || 0 : 0));
+    $("ppc-ch").innerHTML = hbar(`Part Per Case (Case Require Part): ${R.cy} vs ${R.ly}`, tl.filter((x) => x.cur).map((x) => ({ label: x.ns, value: x.cur.ppcReq || 0, ref: x.last ? x.last.ppcReq : null, color: x.ppcReqChg > 0 ? RED : BLUE, note: x.ppcReqChg != null ? spct(x.ppcReqChg) : "" })),
+      { fmt: f2, legend: [["Higher than last year", RED], ["Not higher", BLUE], ["│ Last year", "transparent"]], refName: String(R.ly) });
+    const ml = [...R.table].filter((x) => x.mAvg != null).sort((a, b) => b.mAvg - a.mAvg);
+    $("ppc-ch2").innerHTML = hbar(`Monthly Average Cases Closed: ${R.cy} vs ${R.ly}`, ml.map((x) => ({ label: x.ns, value: x.mAvg, color: x.mAvg > 0 ? RED : GREEN2 })), { fmt: (v) => spct(v), diff: false, legend: [["Increase", RED], ["Decrease", GREEN2]] });
+    $("ppc-trend").innerHTML = table(["NS", `PPC Req ${R.ly}`, `PPC Req ${R.cy}`, t("變化"), `PPC Incident ${R.ly}`, `PPC Incident ${R.cy}`, t("變化"), `M/${R.ly} AVG`, t("判斷")],
+      tl.map((x) => ({ cls: x.trend === "up2" || x.trend === "jump" ? "rz-high" : "", cells: [x.ns, x.last ? f2(x.last.ppcReq) : "", x.cur ? f2(x.cur.ppcReq) : "", chgCell(x.ppcReqChg), x.last ? f2(x.last.ppc) : "", x.cur ? f2(x.cur.ppc) : "", chgCell(x.ppcChg), chgCell(x.mAvg), TREND[x.trend] ? t(TREND[x.trend]) : ""] }))
+        .concat([{ cls: "grp", cells: [t("合計"), f2(L.ppcReq), f2(C.ppcReq), chgCell(chg(C.ppcReq, L.ppcReq)), f2(L.ppc), f2(C.ppc), chgCell(chg(C.ppc, L.ppc)), chgCell(mAvg), ""] }]), { num: [1, 2, 3, 4, 5, 6, 7] });
+
+    // Summary（與主檔同樣的欄位）
+    const head = ["NS", "Year", "Total Part Used", "Total Case Closed (Incident)", "Part Per Case (Incident)", "Total Part Used", "Total Case Closed (Case Require Part)", "Part Per Case (Case Require Part)", `M/${R.ly} AVG`];
+    const rows = [];
+    for (const x of R.table) x.rows.forEach((r, i) => rows.push({ cls: r.y === R.cy ? "ppc-cur" : "", cells: [i === 0 ? x.ns : "", r.y + (r.src === "hist" ? " *" : ""), n0(r.parts), n0(r.cases), f2(r.ppc), r.partsReq != null ? n0(r.partsReq) : "", r.casesReq != null ? n0(r.casesReq) : "", f2(r.ppcReq), r.y === R.cy ? chgCell(x.mAvg) : ""] }));
+    $("ppc-sum").innerHTML = `<div class="rz-mat">${table(head, rows, { num: [2, 3, 4, 5, 6, 7, 8], tall: true })}</div>` + (rows.some((r) => / \*$/.test(r.cells[1])) ? `<div class="caption">${esc(t("* 這一年用主檔 Summary 的數字。"))}</div>` : "");
+
+    // 合計各年
+    $("ppc-tot-ch").innerHTML = vbars("Part Per Case (Case Require Part): All NS by Year", R.totals.map((x) => ({ label: String(x.y), value: x.ppcReq || 0, color: x.y === R.cy ? RED : BLUE })), [], null, f2);
+    $("ppc-tot").innerHTML = table(["Year", "Total Part Used", "Total Case Closed", "PPC Incident", "Case Require Part", "PPC Req"],
+      R.totals.map((x) => ({ cls: x.y === R.cy ? "ppc-cur" : "", cells: [x.y, n0(x.parts), n0(x.cases), f2(x.ppc), n0(x.casesReq), f2(x.ppcReq)] })), { num: [1, 2, 3, 4, 5] });
+
+    // 今年各月
+    if (R.monthly.length) {
+      $("ppc-mon-ch").innerHTML = vbars(`Part Per Case (Case Require Part): ${R.cy} by Month`, R.monthly.map((m) => ({ label: m.label, value: m.casesReq ? m.partsReq / m.casesReq : 0, color: m.lyCasesReq && m.casesReq && m.partsReq / m.casesReq > m.lyPartsReq / m.lyCasesReq ? RED : BLUE })),
+        [{ value: L.ppcReq, label: `${R.ly}`, color: RED }], [[`${R.cy}`, BLUE], ["Higher than same month last year", RED], [`${R.ly} average`, RED, true]], f2);
+      $("ppc-mon").innerHTML = table([t("月"), "Total Case Closed", "Case Require Part", "PPC Req", `PPC Req ${R.ly}`],
+        R.monthly.map((m) => ({ cells: [m.label, n0(m.cases), n0(m.casesReq), f2(m.casesReq ? m.partsReq / m.casesReq : null), m.lyCasesReq ? f2(m.lyPartsReq / m.lyCasesReq) : ""] })), { num: [1, 2, 3, 4] });
+      $("ppc-mon-wrap").style.display = "";
+    } else $("ppc-mon-wrap").style.display = "none";
+    $("ppc-result").style.display = "";
+    $("ppc-xlsx").disabled = false;
+  }
+  $("ppc-xlsx").addEventListener("click", async () => {
+    const R = ppcResult; if (!R) return;
+    const r4 = (x) => (x == null ? null : Math.round(x * 100) / 100);
+    const sum = [["NS", "Year", "Total Part Used", "Total Case Closed (Incident)", "Part Per Case (Incident)", "Total Part Used", "Total Case Closed (Case Require Part)", "Part Per Case (Case Require Part)", `M/${R.ly} AVG`]];
+    for (const x of R.table) x.rows.forEach((r, i) => sum.push([i === 0 ? x.ns : "", r.y, r.parts, r.cases, r4(r.ppc), r.partsReq, r.casesReq, r4(r.ppcReq), r.y === R.cy ? x.mAvg : null]));
+    const sheets = [{ name: "Summary", rows: sum, pctCols: [8] },
+      { name: `${R.cy} vs ${R.ly}`, rows: [["NS", `PPC Req ${R.ly}`, `PPC Req ${R.cy}`, "Change", `PPC Incident ${R.ly}`, `PPC Incident ${R.cy}`, "Change", `M/${R.ly} AVG`, "Note"],
+        ...R.table.map((x) => [x.ns, x.last ? r4(x.last.ppcReq) : null, x.cur ? r4(x.cur.ppcReq) : null, x.ppcReqChg, x.last ? r4(x.last.ppc) : null, x.cur ? r4(x.cur.ppc) : null, x.ppcChg, x.mAvg, TREND[x.trend] ? t(TREND[x.trend]) : ""])], pctCols: [3, 6, 7] },
+      { name: "All NS", rows: [["Year", "Total Part Used", "Total Case Closed", "PPC Incident", "Case Require Part", "PPC Req"], ...R.totals.map((x) => [x.y, x.parts, x.cases, r4(x.ppc), x.casesReq, r4(x.ppcReq)])] },
+      { name: t("資料檢查"), rows: [[t("說明")], ...R.checks.map((c) => [tf(c.key, ...c.args)])] }];
+    if (R.monthly.length) sheets.splice(3, 0, { name: `${R.cy} by Month`, rows: [["Month", "Total Case Closed", "Total Part Used", "Case Require Part", "Parts (Require Part)", "PPC Req", `PPC Req ${R.ly}`], ...R.monthly.map((m) => [m.label, m.cases, m.parts, m.casesReq, m.partsReq, m.casesReq ? r4(m.partsReq / m.casesReq) : null, m.lyCasesReq ? r4(m.lyPartsReq / m.lyCasesReq) : null])] });
+    try {
+      status(t("計算中…"));
+      const out = await call("export", { sheets, name: `AIO_Part_Per_Case_${R.cy}.xlsx` });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([out.buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      a.download = out.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      status(t("完成"));
+    } catch (err) { status("✕ " + err.message); }
+  });
+
   // 語言切換：app.js 改完 localStorage 後再套用
   const ls = $("lang-sel");
-  if (ls) ls.addEventListener("change", () => setTimeout(() => { applyText(); renderImports(); renderRules(); $("poa-log").innerHTML = ""; if (ST && ST.po) fillPeriods(ST.po.periods, true); if (result) render(); if (rzResult) renderRaised(); }, 60));
+  if (ls) ls.addEventListener("change", () => setTimeout(() => { applyText(); renderImports(); renderRules(); $("poa-log").innerHTML = ""; if (ST && ST.po) fillPeriods(ST.po.periods, true); if (result) render(); if (rzResult) renderRaised(); if (ppcResult) renderPpc(); }, 60));
   applyText();
   renderRules();
   setBusy(false);

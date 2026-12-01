@@ -10,6 +10,7 @@ let READY = false;
 const S = { po: null, crit: null, cust: null };
 let IMP = [];          // 所有匯入（含列資料）
 let STORE_OK = true;   // IndexedDB 可用
+let PPC_NS = null;     // 辨識 NS 欄用的 NS 清單（畫面傳來）
 
 // ------------------------------------------------------------ 規則（預設與主檔一致；畫面上可新增、刪除、修改，存在 localStorage，每次計算時傳進來）
 // 階段規則：主檔「公式」工作表的 IFS，依序判斷，第一條符合的為準；比對不分大小寫（Excel 的 = 也不分）。
@@ -83,11 +84,12 @@ self.onmessage = async (ev) => {
       if (!READY) { importScripts(args.xlsxUrl); importScripts("tabular.js?v=" + (args.v || "")); setRules(args.rules); READY = true; await restore(); }
       result = state();
     }
-    else if (cmd === "import") result = await doImport(args.files);
+    else if (cmd === "import") { if (args.ns) PPC_NS = args.ns; result = await doImport(args.files); }
     else if (cmd === "remove") { await removeImport(args.id); result = state(); }
     else if (cmd === "clear") { await clearAll(); result = state(); }
     else if (cmd === "compute") result = compute(args);
     else if (cmd === "raised") result = computeRaised(args);
+    else if (cmd === "ppc") result = computePpc(args);
     else if (cmd === "export") result = exportXlsx(args);
     else throw new Error("unknown command " + cmd);
     self.postMessage({ id, ok: true, result }, result && result.buf ? [result.buf] : []);
@@ -191,10 +193,12 @@ function colMap(row) { const m = {}; (row || []).forEach((h, i) => { const k = n
 const PO_NEED = ["ponbr", "partno", "poorderdate", "totalpocost", "suppliername", "subtype", "postatus"];
 const CRIT_NEED = ["partnumber", "topmostpn", "project"];
 const CUST_NEED = ["customercode", "ordernumber", "partnumber", "linetotal"];
+const PPC_NEED = ["caseid", "numberofusedparts"];
 const KINDS = [
   { kind: "po", need: PO_NEED, prefer: [/supplier\s*po/i, /to\s*today/i] },
   { kind: "cust", need: CUST_NEED, prefer: [/customer\s*order/i] },
   { kind: "crit", need: CRIT_NEED, prefer: [/critical/i] },
+  { kind: "ppc", need: PPC_NEED, prefer: [/^data$/i, /allinone/i, /part\s*per/i] },
 ];
 /* 文字檔交給 tabular.js；Excel 先用每張工作表的前 30 列找表頭（名稱像 Supplier PO、Critical 的工作表優先），找到才讀整張 */
 /* 辨識失敗時記下最接近的類型與缺的欄位，畫面上告訴使用者差在哪裡 */
@@ -375,6 +379,10 @@ async function doImport(files) {
         Object.assign(rec, { rows: p.rows, n: p.rows.length, dmin: p.dmin, dmax: p.dmax, stats: { add, upd, eq } });
         if (r.names) { try { rec.hist = parseRaisedHistory(r.u8, r.names); } catch (e) { log(`Raised Amount 主檔歷史讀取失敗：${e.message}`); } }
         rec.range = rec.hist ? null : rangeFromName(f.name);
+      } else if (r.kind === "ppc") {
+        const p = parsePpc(r, listOf((PPC_NS || DEFAULT_RAISED.ns)).map((x) => x.toUpperCase()));
+        Object.assign(rec, { rows: p.rows, n: p.cases, dmin: p.dmin, dmax: p.dmax, cols: p.cols, stats: { cases: p.cases, noDate: p.noDate } });
+        if (r.names) { try { rec.hist = parsePpcHistory(r.u8, r.names); } catch (e) { log(`Part Per Case 主檔 Summary 讀取失敗：${e.message}`); } }
       } else {
         const p = parseCrit(r);
         Object.assign(rec, { rows: p.rows, n: p.rows.length, stats: { parts: p.rows.length } });
@@ -389,7 +397,7 @@ async function doImport(files) {
       }
       rebuild();
       res.status = "ok"; res.stats = rec.stats; res.n = rec.n; res.sheet = rec.sheet; res.fmt = rec.fmt;
-      if (rec.hist) res.hist = rec.hist.sheets.join("、");
+      if (rec.hist) res.hist = rec.hist.sheets ? rec.hist.sheets.join("、") : rec.hist.sheet;
     } catch (e) {
       res.status = "error"; res.msg = e.message === "empty" ? "" : e.message;
       if (e.message === "empty") res.status = "empty";
@@ -433,13 +441,14 @@ function rebuild() {
 function state() {
   const list = IMP.slice().sort((a, b) => a.at - b.at).map((x) => ({
     id: x.id, kind: x.kind, name: x.name, at: x.at, n: x.n, sheet: x.sheet, fmt: x.fmt, stats: x.stats,
-    from: x.dmin != null ? iso(x.dmin) : "", to: x.dmax != null ? iso(x.dmax) : "", graph: x.graph ? x.graph.sheet : "", hist: x.hist ? x.hist.sheets.join("、") : "",
+    from: x.dmin != null ? iso(x.dmin) : "", to: x.dmax != null ? iso(x.dmax) : "", graph: x.graph ? x.graph.sheet : "", hist: x.hist ? (x.hist.sheets ? x.hist.sheets.join("、") : x.hist.sheet) : "",
   }));
   return {
     imports: list, stored: STORE_OK,
     po: S.po ? { rows: S.po.rows.length, dup: S.po.dup, from: iso(S.po.dmin), to: iso(S.po.dmax), periods: periods(S.po.dmax, S.po.dmin) } : null,
     crit: S.crit ? { name: S.crit.name, parts: S.crit.map.size } : null,
     cust: S.cust ? { rows: S.cust.rows.length, dup: S.cust.dup, from: S.cust.from, to: S.cust.to } : null,
+    ppc: IMP.some((x) => x.kind === "ppc") ? { n: IMP.filter((x) => x.kind === "ppc").length } : null,
   };
 }
 
@@ -961,4 +970,141 @@ function raisedDetail() {
     aoa.push([r.day != null ? iso(r.day) : "", r.sys, r.ns, r.nsName, r.order, r.type, r.part, r.desc, r.item, r.qty, r.price, Math.round(r.amt * 100) / 100, r.status, r.subject, poTypeOf(r.subject), proj, nsSet.has(r.ns.toUpperCase()) ? "Y" : ""]);
   }
   return aoa;
+}
+
+// ------------------------------------------------------------ AIO Part Per Case（每個保固內維修 Case 平均用幾個零件）
+/* 依《Part Per Case Report SOP》：
+ *  - Total Part Used＝NumberOfUsedParts 加總；Total Case Closed（Incident）＝Case 數；Part Per Case（Incident）＝前者 ÷ 後者
+ *  - Case Require Part：只算 NumberOfUsedParts ≠ 0 的 Case（樞紐的 slicer 不選 0）
+ *  - 只算 WarrantyClassification＝In Warranty；ProposalStatus 可在分類規則排除
+ *  - M/去年 AVG＝今年 Total Case Closed（Incident）的月平均 ÷ 去年月平均 − 1（主檔 Summary 的 I 欄）
+ * AIO 匯出很大（一年約 70 萬個 Case），匯入時就依 NS × 年月 × 保固 × ProposalStatus × 是否用料 加總，只存加總；
+ * 新的匯入取代舊匯入裡相同年月的資料。主檔 Summary 工作表的各年數字當歷史。 */
+const NS_COLS = ["ns", "nscode", "serviceentity", "entity", "finreventity", "company", "customercode", "servicecenter", "ownerns"];
+const CLOSE_COLS = ["closedate", "closeddate", "caseclosedate", "caseclosedate", "repaircompletedate", "completedate"];
+function parsePpc(r, nsList) {
+  const hdr = r.rows[r.hr] || [], c = colMap(hdr);
+  const nsSet = new Set(nsList);
+  const sample = r.rows.slice(r.hr + 1, r.hr + 2001);
+  // NS 欄：先找常見欄名，找不到就找「值大多是 NS 代碼」的欄
+  let nsCol = NS_COLS.map((k) => c[k]).find((i) => i != null);
+  if (nsCol == null) {
+    let best = -1, bestHit = 0;
+    hdr.forEach((_, i) => { const hit = sample.filter((row) => row && nsSet.has(str(row[i]).toUpperCase())).length; if (hit > bestHit) { best = i; bestHit = hit; } });
+    if (bestHit >= sample.length * 0.5) nsCol = best;
+  }
+  if (nsCol == null) throw new Error("找不到 NS 欄（欄名 NS、ServiceEntity…，或值是 NS 代碼的欄）");
+  let dCol = CLOSE_COLS.map((k) => c[k]).find((i) => i != null);
+  if (dCol == null) dCol = Object.entries(c).filter(([k]) => /close/.test(k) && /date/.test(k)).map(([, i]) => i)[0];
+  const yCol = c.year, mCol = c.month;
+  if (dCol == null && yCol == null) throw new Error("找不到結案日（CloseDate）或 Year 欄");
+  const wCol = c.warrantyclassification, pCol = c.proposalstatus, uCol = c.numberofusedparts, idCol = c.caseid;
+  const agg = new Map(); let n = 0, noDate = 0, dmin = Infinity, dmax = -Infinity;
+  const seen = new Set();
+  for (let i = r.hr + 1; i < r.rows.length; i++) {
+    const row = r.rows[i]; if (!row) continue;
+    const id = str(row[idCol]); if (!id) continue;
+    if (seen.has(id)) continue; seen.add(id);
+    let y, m;
+    if (dCol != null) { const d = ymdOf(row[dCol]); if (d) { [y, m] = d; const dn = dayNo(...d); if (dn < dmin) dmin = dn; if (dn > dmax) dmax = dn; } }
+    if (y == null && yCol != null) { y = +num(row[yCol]) || null; m = mCol != null ? +num(row[mCol]) || 0 : 0; }
+    if (!y) { noDate++; continue; }
+    const parts = num(row[uCol]);
+    const k = [str(row[nsCol]).toUpperCase(), y, m || 0, wCol != null ? str(row[wCol]) : "", pCol != null ? str(row[pCol]) : "", parts !== 0 ? 1 : 0].join("|");
+    const o = agg.get(k) || { cases: 0, parts: 0 }; o.cases++; o.parts += parts; agg.set(k, o);
+    n++;
+  }
+  if (!n) throw new Error("empty");
+  const rows = [...agg.entries()].map(([k, v]) => { const [ns, y, m, w, ps, req] = k.split("|"); return { ns, y: +y, m: +m, w, ps, req: +req, cases: v.cases, parts: v.parts }; });
+  return { rows, cases: n, noDate, dmin: isFinite(dmin) ? dmin : null, dmax: isFinite(dmax) ? dmax : null,
+           cols: { ns: str(hdr[nsCol]), date: dCol != null ? str(hdr[dCol]) : "", year: yCol != null ? "Year" : "", warranty: wCol != null, status: pCol != null } };
+}
+/* 主檔 Summary：NS（合併儲存格，往下沿用）、Year、Total Part Used、Total Case Closed (Incident)、…、Total Case Closed (Case Require Part) */
+function parsePpcHistory(u8, names) {
+  const name = names.find((n) => /^summary$/i.test(n.trim()));
+  if (!name) return null;
+  const rows = sheetRows(XLSX.read(u8, { type: "array", sheets: [name], dense: true }), name);
+  const hi = rows.findIndex((r) => r && r.some((v) => norm(v) === "year") && r.some((v) => norm(v) === "totalpartused"));
+  if (hi < 0) return null;
+  const h = rows[hi].map(norm);
+  const idx = (re, nth) => { let k = -1; for (let i = 0; i < h.length; i++) if (re.test(h[i])) { k++; if (k === (nth || 0)) return i; } return -1; };
+  const iNs = h.indexOf("ns"), iY = h.indexOf("year");
+  const iP1 = idx(/^totalpartused$/, 0), iC1 = idx(/^totalcaseclosed/, 0), iP2 = idx(/^totalpartused$/, 1), iC2 = idx(/^totalcaseclosed/, 1);
+  const out = {}; let ns = "";
+  for (const r of rows.slice(hi + 1)) {
+    if (!r) continue;
+    if (iNs >= 0 && str(r[iNs])) ns = str(r[iNs]).toUpperCase();
+    const y = +num(r[iY]); if (!ns || !(y > 2000)) continue;
+    (out[ns] = out[ns] || {})[y] = { parts: num(r[iP1]), cases: num(r[iC1]), partsReq: iP2 >= 0 ? num(r[iP2]) : null, casesReq: iC2 >= 0 ? num(r[iC2]) : null };
+  }
+  return Object.keys(out).length ? { sheet: name.trim(), ns: out } : null;
+}
+
+function computePpc({ rules }) {
+  const imps = IMP.filter((x) => x.kind === "ppc").sort((a, b) => a.at - b.at);
+  if (!imps.length) throw new Error("請先匯入 AIO Part Per Case 資料");
+  const R = (rules && rules.ppc) || {};
+  const NS = listOf((rules && rules.raised && rules.raised.ns) || DEFAULT_RAISED.ns).map((x) => x.toUpperCase());
+  const warranty = str(R.warranty == null ? "In Warranty" : R.warranty).toLowerCase();
+  const exclPs = new Set(listOf(R.excludeStatus || []).map((x) => x.toLowerCase()));
+  // 每個年月以最新一次匯入為準
+  const owner = {};
+  for (const imp of imps) for (const r of imp.rows) owner[`${r.y}-${r.m}`] = imp.id;
+  const lines = [];
+  for (const imp of imps) for (const r of imp.rows) if (owner[`${r.y}-${r.m}`] === imp.id) lines.push(r);
+  const psCount = {}, wCount = {};
+  for (const r of lines) { psCount[r.ps || "(blank)"] = (psCount[r.ps || "(blank)"] || 0) + r.cases; wCount[r.w || "(blank)"] = (wCount[r.w || "(blank)"] || 0) + r.cases; }
+  const use = lines.filter((r) => NS.includes(r.ns) && (!warranty || !r.w || r.w.toLowerCase() === warranty) && !exclPs.has((r.ps || "").toLowerCase()));
+  // NS × 年
+  const yr = {}, months = {};
+  for (const r of use) {
+    const o = ((yr[r.ns] = yr[r.ns] || {})[r.y] = yr[r.ns][r.y] || { parts: 0, cases: 0, partsReq: 0, casesReq: 0, src: "data" });
+    o.parts += r.parts; o.cases += r.cases; if (r.req) { o.partsReq += r.parts; o.casesReq += r.cases; }
+    if (r.m) { (months[r.y] = months[r.y] || new Set()).add(r.m); }
+  }
+  const H = [...imps].reverse().find((x) => x.hist);
+  if (H) for (const [ns, ys] of Object.entries(H.hist.ns)) for (const [y, v] of Object.entries(ys)) {
+    if (!NS.includes(ns)) continue;
+    if (!(yr[ns] && yr[ns][y])) (yr[ns] = yr[ns] || {})[y] = Object.assign({ src: "hist" }, v);
+  }
+  const years = [...new Set(Object.values(yr).flatMap((o) => Object.keys(o).map(Number)))].sort();
+  const cy = years[years.length - 1], ly = cy - 1;
+  const nMonths = months[cy] ? Math.max(...months[cy]) : 12;
+  const ppc = (p, c) => (c ? p / c : null);
+  const table = NS.filter((n) => yr[n]).map((n) => {
+    const rows = years.filter((y) => yr[n][y]).map((y) => { const v = yr[n][y]; return { y, src: v.src, parts: v.parts, cases: v.cases, ppc: ppc(v.parts, v.cases), partsReq: v.partsReq, casesReq: v.casesReq, ppcReq: ppc(v.partsReq, v.casesReq) }; });
+    const c = rows.find((x) => x.y === cy), l = rows.find((x) => x.y === ly), l2 = rows.find((x) => x.y === ly - 1);
+    const mAvg = c && l && l.cases ? (c.cases / nMonths) / (l.cases / 12) - 1 : null;
+    // 趨勢判斷（SOP 第 3 點）：連續上升／突然上升／連續下降
+    let trend = "";
+    const p0 = l2 && l2.ppcReq, p1 = l && l.ppcReq, p2 = c && c.ppcReq;
+    if (p0 != null && p1 != null && p2 != null) {
+      if (p2 > p1 && p1 > p0) trend = "up2"; else if (p2 < p1 && p1 < p0) trend = "down2";
+      else if (p1 && p2 / p1 - 1 > 0.1) trend = "jump";
+    } else if (p1 && p2 && p2 / p1 - 1 > 0.1) trend = "jump";
+    return { ns: n, rows, cur: c || null, last: l || null, mAvg, ppcChg: c && l && l.ppc ? c.ppc / l.ppc - 1 : null, ppcReqChg: c && l && l.ppcReq ? c.ppcReq / l.ppcReq - 1 : null, trend };
+  });
+  const tot = (y) => { const o = { parts: 0, cases: 0, partsReq: 0, casesReq: 0 }; for (const n of NS) { const v = yr[n] && yr[n][y]; if (v) { o.parts += v.parts; o.cases += v.cases; o.partsReq += v.partsReq || 0; o.casesReq += v.casesReq || 0; } } o.ppc = ppc(o.parts, o.cases); o.ppcReq = ppc(o.partsReq, o.casesReq); return o; };
+  const totals = years.map((y) => Object.assign({ y }, tot(y)));
+  const C = tot(cy), L = tot(ly);
+  // 今年各月（有月份的資料才有）
+  const monthly = [];
+  for (let m = 1; m <= 12; m++) {
+    const sel = use.filter((r) => r.y === cy && r.m === m), prev = use.filter((r) => r.y === ly && r.m === m);
+    if (!sel.length && !prev.length) continue;
+    const s = (l, f) => l.reduce((a, r) => a + f(r), 0);
+    monthly.push({ m, label: MON[m - 1], cases: s(sel, (r) => r.cases), parts: s(sel, (r) => r.parts), casesReq: s(sel, (r) => (r.req ? r.cases : 0)), partsReq: s(sel, (r) => (r.req ? r.parts : 0)),
+                   lyCases: prev.length ? s(prev, (r) => r.cases) : null, lyPartsReq: prev.length ? s(prev, (r) => (r.req ? r.parts : 0)) : null, lyCasesReq: prev.length ? s(prev, (r) => (r.req ? r.cases : 0)) : null });
+  }
+  const rising = table.filter((x) => x.ppcReqChg != null && x.ppcReqChg > 0);
+  const checks = [];
+  const last = imps[imps.length - 1];
+  checks.push({ level: "info", key: "ppc_imp", args: [imps.length, use.reduce((s, r) => s + r.cases, 0).toLocaleString(), cy, nMonths, last.cols ? `${last.cols.ns}／${last.cols.date || last.cols.year}` : ""] });
+  if (!lines.some((r) => r.w)) checks.push({ level: "warn", key: "ppc_now", args: [] });
+  checks.push({ level: "info", key: "ppc_ps", args: [Object.entries(psCount).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toLocaleString()}`).join("、"), exclPs.size ? [...exclPs].join("、") : "—"] });
+  const other = [...new Set(lines.filter((r) => !NS.includes(r.ns)).map((r) => r.ns))];
+  if (other.length) checks.push({ level: "info", key: "ppc_other", args: [other.slice(0, 12).join("、")] });
+  if (H) checks.push({ level: "info", key: "ppc_hist", args: [H.name, H.hist.sheet] }); else checks.push({ level: "warn", key: "ppc_nohist", args: [] });
+  if (rising.length >= Math.ceil(table.length / 2)) checks.push({ level: "warn", key: "ppc_many", args: [rising.length, table.length] });
+  return { NS, years, cy, ly, nMonths, table, totals, C, L, monthly, checks, ps: psCount };
 }
