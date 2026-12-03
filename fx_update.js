@@ -255,7 +255,9 @@
         target = n;
       }
       // 快取：標題與數值
-      let s2 = target.replace(/(<c:tx><c:strRef>[\s\S]*?<c:strCache>)[\s\S]*?(<\/c:strCache>)/, `$1<c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlEsc(label)}</c:v></c:pt>$2`);
+      // 數列名稱一律連到表頭儲存格（原檔有些數列的名稱是寫死的文字，複製後會顯示成上個月）
+      const q = /^[A-Za-z0-9_]+$/.test(sheetName) ? sheetName : `'${sheetName}'`;
+      let s2 = target.replace(/<c:tx>[\s\S]*?<\/c:tx>/, `<c:tx><c:strRef><c:f>${q}!$${N}$${hdrRow}</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlEsc(label)}</c:v></c:pt></c:strCache></c:strRef></c:tx>`);
       const vc = valCol(s2);
       const v = vc ? valueOfRow(vc.row) : null;
       s2 = s2.replace(/(<c:val>[\s\S]*?<c:numCache>)([\s\S]*?)(<\/c:numCache>)/, (a, o, body, cl) => {
