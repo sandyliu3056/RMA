@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const V = "2026-12-01e";
+  const V = "2026-12-03a";
   const XLSX_URL = (window.APP_CONFIG && window.APP_CONFIG.xlsxUrl) || "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
   // ------------------------------------------------------------ 語言
@@ -52,6 +52,23 @@
     "{0} 年（含）以前": "{0} & older",
     "請先選 CSS Inventory 檔": "Pick the CSS Inventory file first",
     "這個檔案看起來不是 {0}，確定要用嗎？": "This file doesn't look like {0}. Use it anyway?",
+    "NS Exchange Rate in CSS（上個月的，選填）": "NS Exchange Rate in CSS (last month's, optional)",
+    "Monthly Update Format（TBG，選填）": "Monthly Update Format (TBG, optional)",
+    "匯率與當地幣": "Exchange rate and local currency",
+    "匯率 = CSS 當地幣 Total_Std_Cost ÷ Total_Std_Cost_USD（每個 NS 所有倉性質加總，與 Exchange Rate 檔相同）；TBG 用 Monthly Update Format 的 Grand Total 與 Rate。選了上個月的 Exchange Rate 檔，就能下載補上這個月的新檔（圖表、格式都保留）。":
+      "Exchange rate = CSS local Total_Std_Cost ÷ Total_Std_Cost_USD (all natures per NS, same as the Exchange Rate file); TBG uses Grand Total and Rate from the Monthly Update Format. Add last month's Exchange Rate file to download a copy with this month filled in (charts and formatting kept).",
+    "下載更新後的 Exchange Rate 檔": "Download updated Exchange Rate file",
+    "上月匯率": "Last month rate", "本月匯率": "This month rate", "匯率變動": "Rate change", "比去年底匯率": "vs last Dec rate",
+    "上月當地幣": "Last month local", "本月當地幣": "This month local", "當地幣增減%": "Local change %", "本月 USD": "This month USD",
+    "Exchange Rate 檔最新月份": "Exchange Rate file latest", "Monthly Update Format 最新月份": "Monthly Update Format latest",
+    "含 TBG": "incl. TBG", "已下載 {0}": "Downloaded {0}", "Exchange Rate 檔已經有 {0}": "The Exchange Rate file already has {0}",
+    chk_tbg_mu: "TBG for {0} comes from the Monthly Update Format: {1}, rate {2}. Warehouse, nature and part tables do not include TBG.",
+    chk_tbg_missing: "The Monthly Update Format has no {0} row; TBG is not included.",
+    chk_fx_one: "{0}: the CSS rate is exactly 1 in {1} (USD equals local currency, so it may not have been converted).",
+    chk_fx_jump: "{0}: the rate moved more than 5% from {1} to {2} ({3} → {4}).",
+    chk_fx_ok: "The Exchange Rate file's {0} local amounts match CSS.",
+    chk_fx_bad: "The Exchange Rate file's {0} local amounts differ from CSS for: {1}",
+    chk_fx_missing: "CSS has no {0} data for: {1}; those cells are left blank in the updated Exchange Rate file.",
     chk_master_ok: "Master ({0}) matches the CSS totals for every NS.",
     chk_master_bad: "Master differs from CSS for: {0}",
     chk_master_prev: "Master is for {0}; it is used as last month for the comparisons.",
@@ -65,6 +82,13 @@
     chk_no_date: "{0} rows have no Date_Created; they are counted as aged stock.",
   };
   const ZH_CHK = {
+    chk_tbg_mu: "TBG {0} 取自 Monthly Update Format：{1}，匯率 {2}；倉別、倉性質、料號明細不含 TBG。",
+    chk_tbg_missing: "Monthly Update Format 沒有 {0} 那一列，TBG 未計入。",
+    chk_fx_one: "{0}：{1} 的 CSS 匯率剛好是 1（USD 等於當地幣，可能沒有換算）。",
+    chk_fx_jump: "{0}：匯率從 {1} 到 {2} 變動超過 5%（{3} → {4}）。",
+    chk_fx_ok: "Exchange Rate 檔 {0} 各 NS 的當地幣與 CSS 一致。",
+    chk_fx_bad: "Exchange Rate 檔 {0} 的當地幣與 CSS 不一致：{1}",
+    chk_fx_missing: "CSS 沒有 {0} 的 {1}，更新後的 Exchange Rate 檔這幾格會空白。",
     chk_master_ok: "主檔（{0}）各 NS 金額與 CSS 加總一致。",
     chk_master_bad: "主檔與 CSS 加總不一致：{0}",
     chk_master_prev: "主檔是 {0} 的，當作上月來比較。",
@@ -117,8 +141,9 @@
   function status(msg) { $("inv-status").textContent = msg; }
 
   // ------------------------------------------------------------ 檔案
-  const SLOTS = { css: "inv-css", pick: "inv-pick", stock: "inv-stock", master: "inv-master" };
-  const LOOKS = { css: /CSS|Inventory/i, pick: /Picklist/i, stock: /PLS.*Stock|Stock/i, master: /Stock Holding|Ageing|Aging/i };
+  const SLOTS = { css: "inv-css", pick: "inv-pick", stock: "inv-stock", master: "inv-master", fx: "inv-fx", mu: "inv-mu" };
+  const LOOKS = { css: /CSS|Inventory/i, pick: /Picklist/i, stock: /PLS.*Stock|Stock/i, master: /Stock Holding|Ageing|Aging/i, fx: /Exchange|Rate/i, mu: /Monthly|Update|Format/i };
+  const LOOK_NAME = { master: "Stock Holding by Ageing", fx: "NS Exchange Rate in CSS", mu: "Monthly Update Format" };
   const info = {};
   let result = null;
   for (const [kind, id] of Object.entries(SLOTS)) {
@@ -126,7 +151,7 @@
       const f = e.target.files && e.target.files[0];
       delete info[kind];
       if (!f) { call("clear", { kind }).catch(() => {}); renderInfo(); return; }
-      if (!LOOKS[kind].test(f.name) && !confirm(tf("這個檔案看起來不是 {0}，確定要用嗎？", kind === "master" ? "Stock Holding by Ageing" : kind.toUpperCase()))) { e.target.value = ""; e.target.dispatchEvent(new Event("change")); return; }
+      if (!LOOKS[kind].test(f.name) && !confirm(tf("這個檔案看起來不是 {0}，確定要用嗎？", LOOK_NAME[kind] || kind.toUpperCase()))) { e.target.value = ""; e.target.dispatchEvent(new Event("change")); return; }
       status(t("讀取中…") + " " + f.name);
       setBusy(true);
       try {
@@ -141,8 +166,12 @@
   function fillMonths(months) {
     const sel = $("inv-month");
     sel.innerHTML = months.map((m) => `<option value="${esc(m.key)}">${esc(m.key)}（${m.rows.toLocaleString()} ${esc(t("列"))}）</option>`).join("");
-    // 檔案同時有兩個月時，預設較早那個（月初寄出的檔案通常帶到下個月的前幾天）
-    if (months.length) sel.value = months[0].key;
+    // 檔案同時有兩個月時（例如 12/01 的檔案有 10 月、11 月兩份快照），預設最新的那個月；
+    // 最新月份的筆數不到前一個月一半時，表示只帶到下個月的前幾天，改用前一個月
+    if (months.length) {
+      const last = months[months.length - 1], prev = months[months.length - 2];
+      sel.value = prev && last.rows < prev.rows * 0.5 ? prev.key : last.key;
+    }
   }
   function renderInfo() {
     const parts = [];
@@ -150,6 +179,8 @@
     if (info.pick) parts.push(`Picklist：${info.pick.rows.toLocaleString()} ${t("列")}，${t("開單日")} ${info.pick.dmin}～${info.pick.dmax}`);
     if (info.stock) parts.push(`PLS Stock：${info.stock.rows.toLocaleString()} ${t("列")}`);
     if (info.master) parts.push(`${t("主檔月份")}：${info.master.month || "?"}`);
+    if (info.fx) parts.push(`${t("Exchange Rate 檔最新月份")}：${info.fx.latest || "?"}`);
+    if (info.mu) parts.push(`${t("Monthly Update Format 最新月份")}：${info.mu.latest || "?"}`);
     $("inv-info").textContent = parts.join("　｜　");
     $("inv-run").disabled = !info.css;
   }
@@ -231,13 +262,49 @@
   $("inv-ns-none").addEventListener("click", () => { SEL.clear(); saveSel(); renderNs(); });
   $("inv-ns-only").addEventListener("change", (e) => { onlySel = e.target.checked; renderNs(); });
 
+  // 匯率與當地幣
+  function renderFx() {
+    const R = result, X = R && R.fx;
+    if (!X || !X.rows.length) { $("inv-fx-wrap").style.display = "none"; return; }
+    const { hbar, table, usd, spct } = CH();
+    const rows = X.rows.filter((x) => x.rate != null || x.prevRate != null);
+    const d = rows.filter((x) => x.rate && x.prevRate).map((x) => ({ ns: x.ns, v: x.rate / x.prevRate - 1 })).sort((a, b) => b.v - a.v);
+    $("inv-fx-ch").innerHTML = hbar(`Exchange Rate Change: ${X.prev} → ${X.mon}`, d.map((x) => ({ label: x.ns, value: x.v, color: Math.abs(x.v) > 0.05 ? CH().RED : x.v > 0 ? CH().ORANGE : CH().BLUE })),
+      { diff: true, fmt: (v) => (v * 100).toFixed(2) + "%", legend: [["Local currency weaker", CH().ORANGE], ["Local currency stronger", CH().BLUE], ["Over 5%", CH().RED]] });
+    const r4 = (v) => (v == null ? "" : v.toFixed(4));
+    const lc = (v) => (v == null ? "" : Math.round(v).toLocaleString("en-US"));
+    $("inv-fx-t").innerHTML = table(["NS", X.yEnd, `${t("上月匯率")} ${X.prev}`, `${t("本月匯率")} ${X.mon}`, t("匯率變動"), t("比去年底匯率"), t("上月當地幣"), t("本月當地幣"), t("當地幣增減%"), t("本月 USD")],
+      rows.map((x) => {
+        const ch = x.rate && x.prevRate ? x.rate / x.prevRate - 1 : null, one = x.rate != null && Math.abs(x.rate - 1) < 1e-9 || x.prevRate != null && Math.abs(x.prevRate - 1) < 1e-9;
+        return { cls: one ? "warn" : "", cells: [x.ns, r4(x.endRate), r4(x.prevRate), r4(x.rate), { v: ch == null ? "" : spct(ch), c: ch != null && Math.abs(ch) > 0.05 ? "up" : "" },
+          x.rate && x.endRate ? spct(x.rate / x.endRate - 1) : "", lc(x.prevLoc), lc(x.loc), x.loc && x.prevLoc ? spct(x.loc / x.prevLoc - 1) : "", usd(x.usd)] };
+      }), { num: [1, 2, 3, 4, 5, 6, 7, 8, 9], tall: true });
+    const f = X.file, btn = $("inv-fx-dl");
+    btn.style.display = f ? "" : "none";
+    btn.disabled = !(f && f.canUpdate);
+    btn.title = f && f.has ? tf("Exchange Rate 檔已經有 {0}", X.mon) : "";
+    $("inv-fx-wrap").style.display = "";
+  }
+  $("inv-fx-dl").addEventListener("click", async () => {
+    if (!result || !result.fx) return;
+    setBusy(true); status(t("計算中…"));
+    try {
+      const out = await call("fxfile", { month: result.month });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([out.buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      a.download = out.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      status(tf("已下載 {0}", out.name));
+    } catch (err) { status("✕ " + err.message); }
+    finally { setBusy(false); }
+  });
+
   function render() {
     const R = result; if (!R || !CH()) return;
     const { hbar, table, kpis, usd, pct, spct, mk, n0, esc, short } = CH();
     const prev = R.mode === "prev";
     const F = R.feili && R.feili.summary;
     $("inv-kpis").innerHTML = kpis([
-      [t("AAP 庫存") + " · " + R.month, mk(R.total)],
+      [t("AAP 庫存") + " · " + R.month, mk(R.total), R.hasTbg ? t("含 TBG") : ""],
       prev && R.prevTotal ? [t("比上月"), (R.total - R.prevTotal > 0 ? "+" : "−") + mk(Math.abs(R.total - R.prevTotal)), spct(R.total / R.prevTotal - 1), cls2(R.total - R.prevTotal)] : null,
       [t("舊庫存") + " · " + tf("{0} 年（含）以前", R.oldYear), mk(R.old), t("舊庫存占比") + " " + pct(R.oldPct)],
       [t("不良品占比"), pct(R.defPct)],
@@ -267,12 +334,15 @@
 
     // 依倉別、依倉性質
     const wh = [...R.whTable].sort((a, b) => b.total - a.total);
-    $("inv-wh-ch").innerHTML = hbar(`Inventory by Warehouse: ${R.month}`, wh.map((w) => ({ label: w.wh, value: w.total, share: R.total ? w.total / R.total : 0, color: NAT_COLOR[w.nat] || CH().GREY })),
+    const cT = R.cssTotal || R.total;
+    $("inv-wh-ch").innerHTML = hbar(`Inventory by Warehouse: ${R.month}`, wh.map((w) => ({ label: w.wh, value: w.total, share: cT ? w.total / cT : 0, color: NAT_COLOR[w.nat] || CH().GREY })),
       { legend: Object.entries(NAT_COLOR) });
     $("inv-wh").innerHTML = table([t("倉別"), t("性質"), t("金額"), t("占比")],
-      wh.map((w) => ({ cells: [w.wh, w.nat, usd(w.total), pct(R.total ? w.total / R.total : 0)] })).concat([{ cls: "grp", cells: [t("合計"), "", usd(R.total), pct(1)] }]), { num: [2, 3], tall: true });
+      wh.map((w) => ({ cells: [w.wh, w.nat, usd(w.total), pct(cT ? w.total / cT : 0)] })).concat([{ cls: "grp", cells: [t("合計"), "", usd(cT), pct(1)] }]), { num: [2, 3], tall: true });
     $("inv-nat-ch").innerHTML = hbar(`Inventory by Nature: ${R.month}`, R.natTable.map((n) => ({ label: n.nat, value: n.total, share: n.pct, color: NAT_COLOR[n.nat] || CH().GREY })));
-    $("inv-nat").innerHTML = table([t("性質"), t("金額"), t("占比")], R.natTable.map((n) => ({ cls: n.nat === "Defective" ? "warn" : "", cells: [n.nat, usd(n.total), pct(n.pct)] })).concat([{ cls: "grp", cells: [t("合計"), usd(R.total), pct(1)] }]), { num: [1, 2] });
+    $("inv-nat").innerHTML = table([t("性質"), t("金額"), t("占比")], R.natTable.map((n) => ({ cls: n.nat === "Defective" ? "warn" : "", cells: [n.nat, usd(n.total), pct(n.pct)] })).concat([{ cls: "grp", cells: [t("合計"), usd(cT), pct(1)] }]), { num: [1, 2] });
+
+    renderFx();
 
     // 舊庫存前 20 料號
     const after = R.total ? (R.old - R.top10) / R.total : 0;
@@ -324,6 +394,11 @@
       const s = R.feili.summary;
       sheets.push({ name: "Feili", rows: [[t("項目"), t("金額"), t("占比")], ["Hold in Feili", r0(s.hold), s.total ? s.hold / s.total : null], ["Central", r0(s.central), s.total ? s.central / s.total : null], ["CTE", r0(s.cte), s.total ? s.cte / s.total : null],
         ...Object.entries(R.feili.pick).map(([k, v]) => [k, r0(v), s.total ? v / s.total : null]), [t("合計"), r0(s.total), 1], [], ["Open picklist by NS"], ...Object.entries(R.feili.pickNs).map(([k, v]) => [k, r0(v), s.pick ? v / s.pick : null])], numCols: [1], pctCols: [2] });
+    }
+    if (R.fx) {
+      const X = R.fx;
+      sheets.push({ name: t("匯率與當地幣"), rows: [["NS", X.yEnd, `${t("上月匯率")} ${X.prev}`, `${t("本月匯率")} ${X.mon}`, t("匯率變動"), t("比去年底匯率"), t("上月當地幣"), t("本月當地幣"), t("當地幣增減%"), t("本月 USD")],
+        ...X.rows.map((x) => [x.ns, x.endRate, x.prevRate, x.rate, x.rate && x.prevRate ? x.rate / x.prevRate - 1 : null, x.rate && x.endRate ? x.rate / x.endRate - 1 : null, r0(x.prevLoc), r0(x.loc), x.loc && x.prevLoc ? x.loc / x.prevLoc - 1 : null, r0(x.usd)])], numCols: [9], pctCols: [4, 5, 8] });
     }
     sheets.push({ name: t("資料檢查"), rows: [[t("說明")], ...R.checks.map((c) => [tf(c.key, ...c.args)])] });
     try {
@@ -377,6 +452,14 @@
       const pn = Object.entries(f.pickNs).sort((a, b) => b[1] - a[1]);
       if (pn.length) blocks.push(XB(t("Open picklist 依 NS"), ["NS", t("金額"), t("占比")], pn.map(([k, v]) => [k, r0(v), s.pick ? v / s.pick : null]), ["text", "money", "pct"],
         { chart: barChart("Open Picklist by NS", [{ col: 1, name: "Amount", color: ORANGE }]) }));
+    }
+    if (R.fx) {
+      const X = R.fx, fr = X.rows.filter((x) => x.rate != null || x.prevRate != null);
+      blocks.push(XB(t("匯率與當地幣"), ["NS", t("匯率變動"), X.yEnd, `${t("上月匯率")} ${X.prev}`, `${t("本月匯率")} ${X.mon}`, t("比去年底匯率"), t("上月當地幣"), t("本月當地幣"), t("當地幣增減%"), t("本月 USD")],
+        fr.map((x) => [x.ns, x.rate && x.prevRate ? x.rate / x.prevRate - 1 : null, x.endRate, x.prevRate, x.rate, x.rate && x.endRate ? x.rate / x.endRate - 1 : null, x.prevLoc, x.loc, x.loc && x.prevLoc ? x.loc / x.prevLoc - 1 : null, r0(x.usd)]),
+        ["text", "pct", "rate", "rate", "rate", "pct", "int", "int", "pct", "money"],
+        { cells: fr.map((x, i) => [i, 1, x.rate && x.prevRate && Math.abs(x.rate / x.prevRate - 1) > 0.05 ? "high" : null]).filter((c) => c[2]),
+          chart: barChart(`Exchange Rate Change: ${X.prev} → ${X.mon}`, [{ col: 1, name: "Rate change", color: BLUE }], { fmt: "pct" }) }));
     }
     blocks.push(XB(t("資料檢查"), [t("說明")], R.checks.map((c) => [tf(c.key, ...c.args)]), ["text"]));
     const kp = [...document.querySelectorAll("#inv-kpis .kpi")].map((k) => [k.querySelector(".k").textContent, k.querySelector(".v").textContent, (k.querySelector(".caption") || {}).textContent || ""]);

@@ -13,7 +13,7 @@
 | `db.js`、`config.js`、`supabase/schema.sql` | 資料庫（Supabase）：留存每次匯入，才看得到多期趨勢。`config.js` 填專案網址與 anon key；`supabase/schema.sql` 在 Supabase 的 SQL Editor 執行一次（見下面「資料庫（Supabase）」）。 |
 | `web_app.py` | Streamlit 版（需要能跑 Python 的主機），只有中文介面。 |
 | `tabular.js` | 文字檔（CSV／TXT）讀取，給三個 worker 共用：自動判斷編碼（UTF-8／UTF-16／Big5）與分隔符號（逗號、Tab、`|`、分號）。Python 端同樣規則在 `rma_engine.read_table`。 |
-| `inventory.js`、`inv_worker.js` | 庫存報告分頁（見下方）。 |
+| `inventory.js`、`inv_worker.js`、`fx_update.js` | 庫存報告分頁（見下方）；`fx_update.js` 讀寫 NS Exchange Rate in CSS 活頁簿。 |
 | `po_report.js`、`po_worker.js` | 採購報表分頁（見下方）：匯入的資料存在瀏覽器的 IndexedDB，分類規則可在畫面上編輯。 |
 
 ## 安裝（Python 版）
@@ -146,7 +146,11 @@ openpyxl、python-pptx 等純 Python 套件放在 `wheels/`，網頁自己載入
 
 和 RMA 分析無關的獨立分頁，不必等瀏覽器版 Python 啟動。程式在 `inventory.js`（畫面）與 `inv_worker.js`（用 SheetJS 讀檔、計算）。
 
-- 檔案：auto mail 的 `AAP_Inventory_CSS_Inventory`（必填）、`PLS_Picklist`、`PLS_Stock`；主檔 `Stock Holding by Ageing`（選填，只讀「include … with TBG」工作表）。主檔是上個月的就算本月比上月；是同一個月的就逐一核對各 NS 金額。
+- 檔案：auto mail 的 `AAP_Inventory_CSS_Inventory`（必填）、`PLS_Picklist`、`PLS_Stock`；主檔 `Stock Holding by Ageing`（選填，只讀「include … with TBG」工作表）；上個月的 `NS Exchange Rate in CSS`（選填）；`Monthly Update Format`（選填，讀「Latest 3 months」工作表）。主檔是上個月的就算本月比上月；是同一個月的就逐一核對各 NS 金額。
+- 資料月份：CSS 檔同時有兩個月份時預設最新的月份；最新月份的筆數不到前一個月一半（只帶到月初幾天）時改用前一個月。
+- TBG：CSS 沒有 TBG，選了 Monthly Update Format 就用同一個月那一列的 Grand Total（依年份分帳齡）與 Rate 併入各 NS、AAP 合計與本月比上月；倉別、倉性質、舊庫存料號不含 TBG。主檔的 TWN 視為 TBG。
+- 匯率與當地幣：匯率＝CSS 當地幣 `Total_Std_Cost` ÷ `Total_Std_Cost_USD`，每個 NS 所有倉性質加總（與 Exchange Rate 檔相同，AKC、ABD 不列）；TBG 用 Monthly Update Format 的 Rate。表格列出去年底、上月、本月匯率與當地幣增減。匯率剛好是 1（USD 沒換算）或比上月變動超過 5% 會列在資料檢查。
+- 更新 Exchange Rate 檔：選了上個月的檔案就能下載補上本月的新檔，原本的表格、格式與圖表都保留：Trend_Exchange Rate 填入本月欄（沒有預留欄就插一欄）並取消隱藏，Trend_Local 在最後一個月後插一欄，兩張表的「Latest Month」百分比與 MOM 改用本月，Raw Data_Currency 最左邊插入本月區塊，每張圖延伸到本月；檔名改成本月。CSS 沒有某個 NS 的本月資料時，那幾格留白並列在資料檢查。
 - 規則：AAP 不含 AKC、ABD；只算 Good、FG、Defective；舊庫存＝服務起始年在「資料年份 − 5」（含）以前（2026 年 → 2021 年以前）；open picklist 另外排除 RO、Others，FOC 不計金額，SubType 與料號開頭（NB.／6M.）依 Mapping (3) 分類；PLS Stock 倉別依檔案內的 Mapping (3)，HUB DR 歸入 Central。
 - 數字一律從明細（View）加總，不用檔案裡的樞紐（auto mail 附檔的樞紐快取常常是舊的）。
 - 畫面（與採購報表相同的呈現：每段圖＋表、圖表英文、沒有外框與格線；表格金額 `$` 兩位小數、百分比兩位小數，KPI 與圖表用 $M／$K）：KPI、資料檢查、各 NS（可勾選 NS 看合計與占比，勾選會記住；圖中直線是年度目標與舊庫存目標，超過標紅）、庫齡分布、本月比上月、依倉別、依倉性質、舊庫存前 20 料號、Feili（Hold、Central、CTE、open picklist）；「匯出 Excel」下載全部表格（`$#,##0.00`、`0.00%`）。

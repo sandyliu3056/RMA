@@ -556,6 +556,8 @@
         <label><span data-i="PLS Picklist（選填）">PLS Picklist（選填）</span><span class="file"><input type="file" id="inv-pick" accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
         <label><span data-i="PLS Stock（選填）">PLS Stock（選填）</span><span class="file"><input type="file" id="inv-stock" accept=".xlsx,.xlsm,.xlsb,.xls,.csv,.txt,.tsv"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
         <label><span data-i="主檔 Stock Holding by Ageing（選填）">主檔 Stock Holding by Ageing（選填）</span><span class="file"><input type="file" id="inv-master" accept=".xlsx,.xlsm,.xlsb"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+        <label><span data-i="NS Exchange Rate in CSS（上個月的，選填）">NS Exchange Rate in CSS（上個月的，選填）</span><span class="file"><input type="file" id="inv-fx" accept=".xlsx,.xlsm"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
+        <label><span data-i="Monthly Update Format（TBG，選填）">Monthly Update Format（TBG，選填）</span><span class="file"><input type="file" id="inv-mu" accept=".xlsx,.xlsm,.xlsb"><span class="btn sm" data-t="選擇檔案">選擇檔案</span><span class="fname" data-t="尚未選擇檔案">尚未選擇檔案</span></span></label>
       </div>
       <label><span data-i="資料月份">資料月份</span><select id="inv-month"></select></label>
       <button class="btn primary" id="inv-run" disabled data-i="計算">計算</button>
@@ -588,6 +590,12 @@
       <div class="poa-block" id="inv-mom-wrap">
         <div class="section" data-i="本月比上月">本月比上月</div>
         <div class="two"><div class="chart" id="inv-mom"></div><div id="inv-mom-t"></div></div>
+      </div>
+      <div class="poa-block wide" id="inv-fx-wrap" style="display:none">
+        <div class="section" data-i="匯率與當地幣">匯率與當地幣</div>
+        <div class="caption" data-i="匯率 = CSS 當地幣 Total_Std_Cost ÷ Total_Std_Cost_USD（每個 NS 所有倉性質加總，與 Exchange Rate 檔相同）；TBG 用 Monthly Update Format 的 Grand Total 與 Rate。選了上個月的 Exchange Rate 檔，就能下載補上這個月的新檔（圖表、格式都保留）。">匯率 = CSS 當地幣 Total_Std_Cost ÷ Total_Std_Cost_USD（每個 NS 所有倉性質加總，與 Exchange Rate 檔相同）；TBG 用 Monthly Update Format 的 Grand Total 與 Rate。選了上個月的 Exchange Rate 檔，就能下載補上這個月的新檔（圖表、格式都保留）。</div>
+        <div class="row poa-supbar"><button class="btn sm" id="inv-fx-dl" style="display:none" data-i="下載更新後的 Exchange Rate 檔">下載更新後的 Exchange Rate 檔</button></div>
+        <div class="two"><div class="chart" id="inv-fx-ch"></div><div id="inv-fx-t"></div></div>
       </div>
       <div class="poa-block">
         <div class="section" data-i="依倉別">依倉別</div>
@@ -847,7 +855,7 @@
 <script src="db.js?v=2026-12-01b"></script>
 <script src="app.js?v=2026-12-01b"></script>
 <!-- 庫存報告分頁；?v= 與 inventory.js 內的 V 一致 -->
-<script src="inventory.js?v=2026-12-01e"></script>
+<script src="inventory.js?v=2026-12-03a"></script>
 <!-- 採購報表分頁；?v= 與 po_report.js 內的 V 一致 -->
 <script src="po_report.js?v=2026-12-01h"></script>
 </body>

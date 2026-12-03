@@ -7,7 +7,7 @@
  *   compute {month}           依暫存的檔案計算報告，回傳所有表格
  *   export  {report}          把 compute 的結果寫成 Excel，回傳 ArrayBuffer */
 let XLSX_READY = false;
-const S = { css: null, pick: null, stock: null, master: null };
+const S = { css: null, pick: null, stock: null, master: null, fx: null, mu: null };
 
 // 依 SOP：AAP 不含 AKC、ABD；Feili 的 open picklist 另外排除 RO、Others
 const EXCL_NS = new Set(["AKC", "ABD"]);
@@ -36,11 +36,12 @@ function log(msg) { self.postMessage({ type: "log", msg }); }
 self.onmessage = async (ev) => {
   const { id, cmd, args } = ev.data;
   try {
-    if (cmd === "init") { if (!XLSX_READY) { importScripts(args.xlsxUrl); importScripts("tabular.js?v=" + (args.v || "")); XLSX_READY = true; } self.postMessage({ id, ok: true, result: true }); return; }
+    if (cmd === "init") { if (!XLSX_READY) { importScripts(args.xlsxUrl); importScripts("tabular.js?v=" + (args.v || "")); importScripts("fx_update.js?v=" + (args.v || "")); XLSX_READY = true; } self.postMessage({ id, ok: true, result: true }); return; }
     let result;
     if (cmd === "load") result = load(args);
     else if (cmd === "compute") result = compute(args);
     else if (cmd === "export") result = exportXlsx(args);
+    else if (cmd === "fxfile") result = fxFile(args);
     else if (cmd === "clear") { S[args.kind] = null; result = true; }
     else throw new Error("unknown command " + cmd);
     self.postMessage({ id, ok: true, result }, result && result.buf ? [result.buf] : []);
@@ -78,6 +79,16 @@ function load({ kind, buf, name }) {
   if (kind === "master") {
     if (TAB.isText(new Uint8Array(buf))) throw new Error(`${name}：主檔請選 Excel 檔`);
     return loadMaster(buf, name);
+  }
+  if (kind === "fx") {
+    if (TAB.isText(new Uint8Array(buf))) throw new Error(`${name}：請選 Excel 檔`);
+    const r = FX.read(buf);
+    S.fx = Object.assign(r, { name, buf: new Uint8Array(buf).slice() });
+    return { name, latest: r.latest, months: r.months.length, ns: r.ns.length };
+  }
+  if (kind === "mu") {
+    if (TAB.isText(new Uint8Array(buf))) throw new Error(`${name}：請選 Excel 檔`);
+    return loadMu(buf, name);
   }
   if (TAB.isText(new Uint8Array(buf))) {
     // 文字檔：表頭不一定在第一列，用必要欄位找
@@ -204,6 +215,38 @@ function loadMaster(buf, name) {
   return { name, sheet, month: S.master.month, entities: Object.keys(ns).length };
 }
 
+/* Monthly Update Format：「Latest 3 months」工作表是 TBG（TWN）每月依年份的庫存（USD）、Grand Total、匯率。
+ * CSS Inventory 沒有 TBG，有這個檔就把 TBG 併進各 NS。 */
+function loadMu(buf, name) {
+  const probe = XLSX.read(new Uint8Array(buf), { type: "array", bookSheets: true });
+  const sheet = probe.SheetNames.find((n) => /latest/i.test(n)) || probe.SheetNames.find((n) => /month/i.test(n));
+  if (!sheet) throw new Error(`${name}：找不到「Latest 3 months」工作表`);
+  const wb = XLSX.read(new Uint8Array(buf), { type: "array", cellDates: true, dense: true, sheets: [sheet] });
+  const rows = sheetRows(wb, sheet);
+  const hr = rows.findIndex((r) => r && r.some((v) => str(v) === "Grand Total") && r.some((v) => str(v) === "Rate"));
+  if (hr < 0) throw new Error(`${name}：${sheet} 找不到 Grand Total／Rate 表頭`);
+  const hdr = rows[hr];
+  const cGT = hdr.findIndex((v) => str(v) === "Grand Total"), cRate = hdr.findIndex((v) => str(v) === "Rate");
+  const cEnt = hdr.findIndex((v) => str(v) === "Entity"), cDate = hdr.findIndex((v) => str(v) === "Date");
+  const years = [];
+  hdr.forEach((v, i) => { const y = typeof v === "number" ? v : parseInt(str(v), 10); if (y >= 2000 && y <= 2100 && String(y) === str(v)) years.push({ y, i }); });
+  const months = {};
+  let ent = "TBG";
+  for (let r = hr + 1; r < rows.length; r++) {
+    const row = rows[r] || [];
+    if (row.some((v) => /Ageing Stock by amt/i.test(str(v)))) break;
+    if (cEnt >= 0 && str(row[cEnt])) ent = NS_ALIAS[str(row[cEnt])] || str(row[cEnt]);
+    const d = toDate(row[cDate >= 0 ? cDate : 1]);
+    const gt = num(row[cGT]);
+    if (!d || !gt) continue;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    months[key] = { ent, gt, rate: num(row[cRate]) || null, years: Object.fromEntries(years.map((y) => [y.y, num(row[y.i])])) };
+  }
+  const keys = Object.keys(months).sort();
+  S.mu = { name, sheet, months };
+  return { name, sheet, latest: keys[keys.length - 1] || "", months: keys.length };
+}
+
 // ------------------------------------------------------------ 計算
 function compute({ month }) {
   if (!S.css) throw new Error("請先選 CSS Inventory 檔");
@@ -232,6 +275,15 @@ function compute({ month }) {
     if (r.yr == null || r.yr <= oldYear) o.old += r.usd;
     else o.years[r.yr] = (o.years[r.yr] || 0) + r.usd;
   }
+  const cssTotal = Object.values(nsMap).reduce((s, o) => s + o.total, 0);
+  // TBG：CSS 沒有，從 Monthly Update Format 補（同一個月才用）
+  const mu = S.mu && S.mu.months[mon];
+  if (mu && !nsMap[mu.ent]) {
+    const o = { ns: mu.ent, total: mu.gt, old: 0, loc: mu.rate ? mu.gt * mu.rate : 0, years: {}, nat: {}, src: "mu" };
+    for (const [y, v] of Object.entries(mu.years)) { if (+y <= oldYear) o.old += v; else if (v) o.years[y] = v; }
+    nsMap[o.ns] = o;
+    checks.push({ level: "info", key: "chk_tbg_mu", args: [mon, fmt0(mu.gt), mu.rate ? String(mu.rate) : "-"] });
+  } else if (S.mu && !mu) checks.push({ level: "warn", key: "chk_tbg_missing", args: [mon] });
   const nsList = Object.values(nsMap).sort((a, b) => a.ns.localeCompare(b.ns));
   const tot = nsList.reduce((s, o) => ({ total: s.total + o.total, old: s.old + o.old }), { total: 0, old: 0 });
 
@@ -242,7 +294,7 @@ function compute({ month }) {
   const mrec = (ns) => (M && M.ns[ns]) || {};
   const nsTable = nsList.map((o) => {
     const m = mrec(o.ns);
-    const row = { ns: o.ns, total: o.total, old: o.old, oldPct: o.total ? o.old / o.total : 0, years: o.years, loc: o.loc,
+    const row = { ns: o.ns, src: o.src || "css", total: o.total, old: o.old, oldPct: o.total ? o.old / o.total : 0, years: o.years, loc: o.loc,
                   rate: o.total ? o.loc / o.total : null, defPct: o.total ? (o.nat.Defective || 0) / o.total : 0 };
     if (mode === "prev" && m.cur) { row.prev = m.cur.gt; row.prevOld = m.cur.old; }
     if (mode === "check" && m.cur) { row.master = m.cur.gt; row.q = m.q ? m.q.gt : null; }
@@ -269,7 +321,7 @@ function compute({ month }) {
   const whTable = Object.values(whMap).sort((a, b) => a.wh.localeCompare(b.wh));
   const natMap = {};
   for (const r of rows) natMap[r.nat] = (natMap[r.nat] || 0) + r.usd;
-  const natTable = ["Good", "FG", "Defective"].filter((k) => natMap[k] != null).map((k) => ({ nat: k, total: natMap[k], pct: tot.total ? natMap[k] / tot.total : 0 }));
+  const natTable = ["Good", "FG", "Defective"].filter((k) => natMap[k] != null).map((k) => ({ nat: k, total: natMap[k], pct: cssTotal ? natMap[k] / cssTotal : 0 }));
 
   // 舊庫存前 20 料號
   const oldParts = {};
@@ -327,14 +379,80 @@ function compute({ month }) {
   return {
     month: mon, oldYear, yrs, mode, masterMonth: M ? M.month : "", masterName: M ? M.name : "",
     total: tot.total, old: tot.old, oldPct: tot.total ? tot.old / tot.total : 0,
-    defPct: tot.total ? (natMap.Defective || 0) / tot.total : 0,
+    defPct: cssTotal ? (natMap.Defective || 0) / cssTotal : 0, cssTotal, hasTbg: !!(mu && nsMap[mu.ent] && nsMap[mu.ent].src === "mu"),
     prevTotal: mode === "prev" ? nsTable.reduce((s, r) => s + (r.prev || 0), 0) : null,
     targetTotal: nsTable.reduce((s, r) => s + (r.target || 0), 0) || null,
-    nsTable, whTable, natTable, topOld, top10, feili, checks,
-    files: { css: S.css.name, pick: S.pick && S.pick.name, stock: S.stock && S.stock.name, master: M && M.name },
+    nsTable, whTable, natTable, topOld, top10, feili, checks, fx: fxSection(mon, checks),
+    files: { css: S.css.name, pick: S.pick && S.pick.name, stock: S.stock && S.stock.name, master: M && M.name, fx: S.fx && S.fx.name, mu: S.mu && S.mu.name },
   };
 }
 function fmt0(v) { return (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+// ------------------------------------------------------------ 匯率與當地幣（NS Exchange Rate in CSS）
+/* 每個 NS 每個月：當地幣 Total_Std_Cost 與 Total_Std_Cost_USD 都從 CSS 明細加總（所有倉性質，與 Exchange Rate 檔相同），
+ * 匯率 = 當地幣 ÷ USD；TBG 用 Monthly Update Format 的 Grand Total 與 Rate；更早的月份取自上傳的 Exchange Rate 檔。 */
+function cssByMonth() {
+  const out = {};
+  for (const r of S.css.rows) {
+    if (EXCL_NS.has(r.ent)) continue;
+    const m = out[r.key] || (out[r.key] = {});
+    const o = m[r.ent] || (m[r.ent] = { loc: 0, usd: 0 });
+    o.loc += r.loc; o.usd += r.usd;
+  }
+  if (S.mu) for (const [k, v] of Object.entries(S.mu.months)) if (out[k] && v.rate) out[k][v.ent] = { loc: v.gt * v.rate, usd: v.gt };
+  return out;
+}
+function fxSection(mon, checks) {
+  if (!S.css.rows.length || !S.css.rows.some((r) => r.loc)) return null;   // 沒有當地幣欄
+  const css = cssByMonth();
+  const F = S.fx;
+  const nsList = F ? F.ns.slice() : [];
+  for (const k of Object.keys(css[mon] || {})) if (!nsList.includes(k)) nsList.push(k);
+  const months = [...new Set([...(F ? F.months : []), ...Object.keys(css)])].filter((k) => k <= mon).sort();
+  const rate = {}, local = {};
+  for (const ns of nsList) {
+    rate[ns] = {}; local[ns] = {};
+    for (const k of months) {
+      const c = css[k] && css[k][ns];
+      if (c && c.usd) { rate[ns][k] = c.loc / c.usd; local[ns][k] = c.loc; }
+      else if (F) { if (F.rate[ns] && F.rate[ns][k] != null) rate[ns][k] = F.rate[ns][k]; if (F.local[ns] && F.local[ns][k] != null) local[ns][k] = F.local[ns][k]; }
+    }
+  }
+  const prev = months.filter((k) => k < mon).pop() || "";
+  const yEnd = `${parseInt(mon, 10) - 1}-12`;
+  const rows = nsList.map((ns) => {
+    const r = rate[ns], l = local[ns], c = css[mon] && css[mon][ns];
+    return { ns, rate: r[mon], prevRate: r[prev], endRate: r[yEnd], loc: l[mon], prevLoc: l[prev], usd: c ? c.usd : null, hist: r };
+  });
+  // 檢查：匯率剛好是 1（USD 欄等於當地幣，CSS 可能沒有換算）；匯率比上月變動超過 5%
+  for (const x of rows) {
+    const ones = months.filter((k) => x.hist[k] != null && Math.abs(x.hist[k] - 1) < 1e-9);
+    const others = months.filter((k) => x.hist[k] != null && Math.abs(x.hist[k] - 1) >= 1e-9);
+    if (ones.length && others.length) checks.push({ level: "warn", key: "chk_fx_one", args: [x.ns, ones.join("、")] });
+    if (x.rate && x.prevRate && Math.abs(x.rate / x.prevRate - 1) > 0.05) checks.push({ level: "warn", key: "chk_fx_jump", args: [x.ns, prev, mon, (x.prevRate).toFixed(4), x.rate.toFixed(4)] });
+  }
+  let file = null;
+  if (F) {
+    const has = F.months.includes(mon);
+    const missing = F.ns.filter((ns) => !(css[mon] && css[mon][ns]));
+    file = { name: F.name, latest: F.latest, has, missing, canUpdate: !has && F.latest < mon };
+    if (has) {
+      const bad = F.ns.filter((ns) => css[mon] && css[mon][ns] && F.local[ns] && F.local[ns][mon] != null && Math.abs(F.local[ns][mon] - css[mon][ns].loc) > 1);
+      checks.push(bad.length ? { level: "warn", key: "chk_fx_bad", args: [mon, bad.join("、")] } : { level: "ok", key: "chk_fx_ok", args: [mon] });
+    } else if (missing.length) checks.push({ level: "warn", key: "chk_fx_missing", args: [mon, missing.join("、")] });
+  }
+  return { mon, prev, yEnd, months, rows, file };
+}
+function fxFile({ month }) {
+  if (!S.fx) throw new Error("請先選 Exchange Rate 檔");
+  const css = cssByMonth()[month] || {};
+  const data = {};
+  for (const ns of S.fx.ns) if (css[ns] && css[ns].usd) data[ns] = css[ns];
+  const r = FX.update(S.fx.buf, { month, data });
+  const [y, m] = month.split("-");
+  const name = /^\d{4}\.\d{2}/.test(S.fx.name) ? S.fx.name.replace(/^\d{4}\.\d{2}/, `${y}.${m}`) : `${y}.${m}_NS_Exchange_Rate_in_CSS.xlsx`;
+  return { buf: r.buf.buffer.slice(r.buf.byteOffset, r.buf.byteOffset + r.buf.byteLength), name: name.replace(/^[0-9a-f]{8}-/i, ""), notes: r.notes };
+}
 
 // ------------------------------------------------------------ 匯出 Excel
 function exportXlsx({ sheets, name }) {
